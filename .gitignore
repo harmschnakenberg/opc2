@@ -8,6 +8,7 @@ pkis/
 *.pfx
 *.cer
 *.crt
+*.der
 *.pem
 *.key
 *.jks
