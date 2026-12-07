@@ -1,0 +1,19 @@
+# Generated files
+/target/
+
+
+# PKI-Verzeichnisse unddateien
+pkis/
+*.p12
+*.pfx
+*.cer
+*.crt
+*.pem
+*.key
+*.jks
+*.keystore
+
+# SQLite-Datenbanken
+*.sqlite*
+*.sqlite3
+*.db

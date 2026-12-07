@@ -1,0 +1,180 @@
+use super::{affect_result_to_response, ApiState, CreatedIdResponse};
+use crate::{
+    db::DatabaseManager,
+    models::{TagConfig, ValueKind},
+};
+use axum::{
+    extract::{Path, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    Json,
+};
+use serde::Deserialize;
+
+/// Request-Payload zum Anlegen eines neuen Tags unter einer SPS.
+#[derive(Deserialize)]
+pub struct CreateTagRequest {
+    /// Name des Tags.
+    pub name: String,
+    /// OPC-UA-Node-ID.
+    pub node_id: String,
+    /// Optionaler logischer Datentyp (Default: `Real`).
+    pub data_type: Option<ValueKind>,
+    /// Optionaler Deadband-Schwellwert (Default: `0.1`).
+    pub deadband: Option<f64>,
+    /// Optionales Abtastintervall in Millisekunden (Default: `100`).
+    pub sampling_interval_ms: Option<i64>,
+    /// Werte in Datenbank speichern
+    pub log_enabled: Option<bool>,
+}
+
+/// Request-Payload zum Aktualisieren eines bestehenden Tags.
+#[derive(Deserialize)]
+pub struct UpdateTagRequest {
+    /// Neuer Name des Tags.
+    pub name: String,
+    /// Neue OPC-UA-Node-ID.
+    pub node_id: String,
+    /// Neuer logischer Datentyp.
+    pub data_type: ValueKind,
+    /// Optionaler Deadband-Schwellwert (Default: `0.1`).
+    pub deadband: Option<f64>,
+    /// Neues Abtastintervall in Millisekunden.
+    pub sampling_interval_ms: i64,
+    /// Werte in Datenbank speichern
+    pub log_enabled: Option<bool>,
+}
+
+/// Normalisiert einen optionalen Deadband-Wert auf einen gültigen Schwellwert (`>= 0.0`).
+fn normalize_deadband(deadband: Option<f64>) -> f64 {
+    deadband
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .unwrap_or(0.1)
+}
+
+/// Normalisiert ein Abtastintervall auf mindestens `10` Millisekunden.
+fn normalize_sampling_interval(interval_ms: i64) -> i64 {
+    interval_ms.max(10)
+}
+
+/// Prüft, ob eine SPS mit `plc_id` existiert.
+async fn ensure_plc_exists(db: &DatabaseManager, plc_id: i64) -> Result<bool, Response> {
+    match sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM plcs WHERE id = ?")
+        .bind(plc_id)
+        .fetch_one(&db.config_pool)
+        .await
+    {
+        Ok(count) => Ok(count > 0),
+        Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()),
+    }
+}
+
+/// Listet alle Tags einer SPS auf.
+pub(super) async fn list_tags_for_plc(
+    State(state): State<ApiState>,
+    Path(plc_id): Path<i64>,
+) -> Response {
+    match state.db.get_tags_for_plc(plc_id).await {
+        Ok(tags) => Json::<Vec<TagConfig>>(tags).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+/// Legt einen neuen Tag für eine existierende SPS an.
+pub(super) async fn add_tag(
+    State(state): State<ApiState>,
+    Path(plc_id): Path<i64>,
+    Json(payload): Json<CreateTagRequest>,
+) -> Response {
+    match ensure_plc_exists(&state.db, plc_id).await {
+        Ok(true) => {}
+        Ok(false) => {
+            return (
+                StatusCode::NOT_FOUND,
+                format!("Zugehörige SPS mit id={} nicht gefunden.", plc_id),
+            )
+                .into_response();
+        }
+        Err(resp) => return resp,
+    }
+
+    let data_type = payload.data_type.unwrap_or(ValueKind::Real);
+    let deadband = normalize_deadband(payload.deadband);
+    let sampling_interval =
+        normalize_sampling_interval(payload.sampling_interval_ms.unwrap_or(100));
+    let log_enabled = payload.log_enabled.unwrap_or(true);
+
+    let res = sqlx::query(
+        "INSERT INTO tags (plc_id, name, node_id, data_type, deadband, sampling_interval_ms, log_enabled)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(plc_id)
+    .bind(&payload.name)
+    .bind(&payload.node_id)
+    .bind(data_type)
+    .bind(deadband)
+    .bind(sampling_interval)
+    .bind(log_enabled)
+    .execute(&state.db.config_pool)
+    .await;
+
+    match res {
+        Ok(result) => {
+            state.trigger_reload();
+            (
+                StatusCode::CREATED,
+                Json(CreatedIdResponse {
+                    id: result.last_insert_rowid(),
+                }),
+            )
+                .into_response()
+        }
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+/// Aktualisiert die Konfiguration eines bestehenden Tags.
+pub(super) async fn update_tag(
+    State(state): State<ApiState>,
+    Path(tag_id): Path<i64>,
+    Json(payload): Json<UpdateTagRequest>,
+) -> Response {
+    let deadband = normalize_deadband(payload.deadband);
+    let sampling_interval = normalize_sampling_interval(payload.sampling_interval_ms);
+    let log_enabled = payload.log_enabled.unwrap_or(true);
+
+    let res = sqlx::query(
+        "UPDATE tags
+         SET name = ?, node_id = ?, data_type = ?, deadband = ?, sampling_interval_ms = ?, log_enabled = ?
+         WHERE id = ?",
+    )
+    .bind(&payload.name)
+    .bind(&payload.node_id)
+    .bind(payload.data_type)
+    .bind(deadband)
+    .bind(sampling_interval)
+    .bind(log_enabled)
+    .bind(tag_id)
+    .execute(&state.db.config_pool)
+    .await;
+
+    affect_result_to_response(
+        res,
+        format!("Tag mit id={} nicht gefunden.", tag_id),
+        &state,
+    )
+}
+
+/// Löscht einen Tag anhand seiner ID.
+pub(super) async fn delete_tag(State(state): State<ApiState>, Path(tag_id): Path<i64>) -> Response {
+    let res = sqlx::query("DELETE FROM tags WHERE id = ?")
+        .bind(tag_id)
+        .execute(&state.db.config_pool)
+        .await;
+
+    affect_result_to_response(
+        res,
+        format!("Tag mit id={} nicht gefunden.", tag_id),
+        &state,
+    )
+}
