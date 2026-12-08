@@ -1,16 +1,8 @@
-/*
- * src/api/auth.rs setzt das Session-Cookie mit HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=86400.
- * Die Middleware require_session_auth extrahiert den Cookie-Wert aus dem Cookie-Header,
- * validiert ihn gegen DatabaseManager::validate_session
- * und hängt den AuthUser per req.extensions_mut().insert(user) an den Request,
- * sodass nachfolgende Handler bei Bedarf direkt darauf zugreifen können.
- */
-
 use super::ApiState;
 use crate::db::SESSION_TTL_MS;
 use axum::{
     extract::{Request, State},
-    http::{header, HeaderValue, StatusCode},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
     Json,
@@ -47,10 +39,33 @@ fn extract_cookie<'a>(cookie_header: &'a str, name: &str) -> Option<&'a str> {
     })
 }
 
-/// Liest das Session-Token aus dem HTTP-`Cookie`-Header des Requests.
-fn extract_session_token(req: &Request) -> Option<String> {
-    let raw_header = req.headers().get(header::COOKIE)?.to_str().ok()?;
+/// Liest das Session-Token aus den HTTP-Request-Headern.
+pub(super) fn extract_session_token_from_headers(headers: &HeaderMap) -> Option<String> {
+    let raw_header = headers.get(header::COOKIE)?.to_str().ok()?;
     extract_cookie(raw_header, SESSION_COOKIE_NAME).map(ToString::to_string)
+}
+
+/// Ermittelt den aktuell authentifizierten Benutzer anhand des Session-Cookies.
+pub(super) async fn resolve_current_user(
+    state: &ApiState,
+    headers: &HeaderMap,
+) -> Result<crate::db::AuthUser, Response> {
+    let Some(token) = extract_session_token_from_headers(headers) else {
+        return Err((StatusCode::UNAUTHORIZED, "Nicht authentifiziert.").into_response());
+    };
+
+    match state.db.validate_session(&token).await {
+        Ok(Some(mut user)) => {
+            user.role = user.role.trim().to_ascii_lowercase();
+            Ok(user)
+        }
+        Ok(None) => Err((
+            StatusCode::UNAUTHORIZED,
+            "Ungültige oder abgelaufene Session.",
+        )
+            .into_response()),
+        Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()),
+    }
 }
 
 /// Baut den `Set-Cookie`-Header-Wert für eine aktive Session.
@@ -113,7 +128,7 @@ pub(super) async fn login(
 
 /// Beendet die aktive Session (`POST /api/auth/logout`) und löscht das Session-Cookie.
 pub(super) async fn logout(State(state): State<ApiState>, req: Request) -> Response {
-    if let Some(token) = extract_session_token(&req) {
+    if let Some(token) = extract_session_token_from_headers(req.headers()) {
         let _ = state.db.delete_session(&token).await;
     }
 
@@ -139,7 +154,7 @@ pub(super) async fn require_session_auth(
     mut req: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
-    let Some(token) = extract_session_token(&req) else {
+    let Some(token) = extract_session_token_from_headers(req.headers()) else {
         return Err(StatusCode::UNAUTHORIZED);
     };
 

@@ -91,8 +91,22 @@ pub(crate) async fn plcs_admin_page() -> Html<String> {
       const editPlcId = document.getElementById("editPlcId");
       const plcFormTitle = document.getElementById("plcFormTitle");
       const plcSubmitBtn = document.getElementById("plcSubmitBtn");
-      const cancelEditPlcBtn = document.getElementById("cancelEditPlcBtn");      
+      const cancelEditPlcBtn = document.getElementById("cancelEditPlcBtn");   
+ 
       let plcsCache = [];
+
+      function applyAdminRolePermissions() {
+        const isAdmin = window.currentUserRole === "admin";
+        if (typeof plcForm !== "undefined" && plcForm) {
+          plcForm.closest("section")?.classList.toggle("hidden", !isAdmin);
+        }
+        if (typeof tagForm !== "undefined" && tagForm) {
+          tagForm.closest("section")?.classList.toggle("hidden", !isAdmin);
+        }
+        document.querySelectorAll("button[data-edit], button[data-del]").forEach((btn) => {
+          btn.classList.toggle("hidden", !isAdmin);
+        });
+      }
 
       function resetPlcForm() {
         plcForm.reset();
@@ -151,6 +165,8 @@ pub(crate) async fn plcs_admin_page() -> Html<String> {
           tr.querySelector("button[data-del]").addEventListener("click", () => deletePlc(plc));
           plcsBody.appendChild(tr);
         }
+
+        applyAdminRolePermissions();
       }
 
       async function deletePlc(plc) {
@@ -202,7 +218,9 @@ pub(crate) async fn plcs_admin_page() -> Html<String> {
       cancelEditPlcBtn.addEventListener("click", resetPlcForm);
 
       async function onAuthenticated() {
+        
         await loadPlcs();
+        applyAdminRolePermissions();
       }
     "##;
 

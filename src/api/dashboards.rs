@@ -41,9 +41,11 @@ fn extract_tag_ids_from_widgets_json(widgets_json: &str) -> Vec<i64> {
     let mut ids = Vec::new();
     if let Some(arr) = val.as_array() {
         for item in arr {
-            if let Some(id) = item.get("tag_id").and_then(|v| v.as_i64()) {
-                if id > 0 && !ids.contains(&id) {
-                    ids.push(id);
+            for field in ["tag_id", "low_tag_id", "high_tag_id"] {
+                if let Some(id) = item.get(field).and_then(|v| v.as_i64()) {
+                    if id > 0 && !ids.contains(&id) {
+                        ids.push(id);
+                    }
                 }
             }
         }

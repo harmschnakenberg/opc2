@@ -112,7 +112,20 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
       const browseTreeBox = document.getElementById("browseTreeBox");
       const browseFilterInput = document.getElementById("browseFilterInput");
       const jumpNodeInput = document.getElementById("jumpNodeInput");
-
+      
+      function applyAdminRolePermissions() {
+        const isAdmin = window.currentUserRole === "admin";
+        if (typeof plcForm !== "undefined" && plcForm) {
+          plcForm.closest("section")?.classList.toggle("hidden", !isAdmin);
+        }
+        if (typeof tagForm !== "undefined" && tagForm) {
+          tagForm.closest("section")?.classList.toggle("hidden", !isAdmin);
+        }
+        document.querySelectorAll("button[data-edit], button[data-del]").forEach((btn) => {
+          btn.classList.toggle("hidden", !isAdmin);
+        });
+      }
+      
       // Baum-Zustand: { node_id, display_name, browse_name, node_class, is_variable, suggested_data_type, expanded, loaded, loading, children }
       let rootTreeNodes = [];
 
@@ -441,6 +454,7 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
           tr.querySelector("button[data-del]").addEventListener("click", () => deleteTag(tag));
           tagsBody.appendChild(tr);
         }
+        applyAdminRolePermissions();
       }
 
       async function deleteTag(tag) {
@@ -515,6 +529,7 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
 
       async function onAuthenticated() {
         await loadPlcDropdown();
+        applyAdminRolePermissions()
       }
     "##;
 

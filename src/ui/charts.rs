@@ -59,9 +59,35 @@ pub(crate) async fn charts_admin_page() -> Html<String> {
       const editChartId = document.getElementById("editChartId");
       const chartFormTitle = document.getElementById("chartFormTitle");
       const cancelEditChartBtn = document.getElementById("cancelEditChartBtn");
-const chartTagPicker = document.getElementById("chartTagPicker");
+      const chartTagPicker = document.getElementById("chartTagPicker");
+
       let availableTags = []; // [{ id, name, data_type, plcName }]
       let tagNameById = {};
+
+      function applyAdminRolePermissions() {
+          const isAdmin = window.currentUserRole === "admin";
+          if (typeof plcForm !== "undefined" && plcForm) {
+            plcForm.closest("section")?.classList.toggle("hidden", !isAdmin);
+          }
+          if (typeof tagForm !== "undefined" && tagForm) {
+            tagForm.closest("section")?.classList.toggle("hidden", !isAdmin);
+          }
+          document.querySelectorAll("button[data-edit], button[data-del]").forEach((btn) => {
+            btn.classList.toggle("hidden", !isAdmin);
+          });
+      }
+
+      function applyChartDashboardRolePermissions() {
+          const canEdit =
+            window.currentUserRole === "admin" || window.currentUserRole === "operator";
+          const formSection = document.querySelector("#chartForm, #dashboardForm")?.closest("section");
+          if (formSection) formSection.classList.toggle("hidden", !canEdit);
+          document
+            .querySelectorAll("button[data-edit], button[data-del], button[data-edit-w], button[data-rm]")
+            .forEach((btn) => {
+              btn.classList.toggle("hidden", !canEdit);
+            });
+      }
 
       async function loadAvailableTags() {
         const plcResp = await apiFetch("/api/plcs");
@@ -162,6 +188,7 @@ const chartTagPicker = document.getElementById("chartTagPicker");
           tr.querySelector("button[data-del]").addEventListener("click", () => deleteChart(c));
           chartsBody.appendChild(tr);
         }
+        applyChartDashboardRolePermissions();
       }
 
       async function deleteChart(c) {
@@ -210,6 +237,8 @@ const chartTagPicker = document.getElementById("chartTagPicker");
       async function onAuthenticated() {
         await loadAvailableTags();
         await loadCharts();
+        applyAdminRolePermissions();
+        applyChartDashboardRolePermissions()
       }
     "##;
 
@@ -570,6 +599,134 @@ pub(crate) async fn chart_view_page() -> Html<String> {
       try { tagIds = JSON.parse(cfg.tag_ids_json) || []; } catch (_) { tagIds = []; }
       document.getElementById("chartMeta").textContent = `Chart #${cfg.id} · Tags: ${tagIds.join(", ")}`;
       setHoursPreset(cfg.default_range_hours || 8);
+    })();
+  </script>
+</body>
+</html>"##.to_string())
+}
+
+/// Übersicht und Verlinkung aller konfigurierten Charts (`GET /chart/`).
+pub(crate) async fn charts_overview_page() -> Html<String> {
+    Html(r##"<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Charts – Übersicht</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-2: #162033;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --border: #334155;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .wrap { max-width: 1120px; margin: 1.5rem auto 3rem; padding: 0 1rem; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-bottom: 1.25rem;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1rem;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+    .card h2 { margin: 0; font-size: 1.05rem; }
+    .muted { color: var(--muted); font-size: 0.86rem; }
+    a.btn {
+      display: inline-block;
+      background: var(--accent);
+      color: #082f49;
+      text-decoration: none;
+      padding: 0.45rem 0.8rem;
+      border-radius: 6px;
+      font-weight: 600;
+      font-size: 0.9rem;
+    }
+    a.btn.secondary {
+      background: #334155;
+      color: var(--text);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1 style="margin:0;">Konfigurierte Charts</h1>
+        <div class="muted">Auswahl einer Chart-Ansicht</div>
+      </div>
+      <div style="display:flex; gap:0.5rem;">
+        <a class="btn secondary" href="/dashboard/">Dashboards</a>
+        <a class="btn secondary" href="/admin/charts">Admin / Konfiguration</a>
+      </div>
+    </header>
+    <div id="chartsGrid" class="grid">
+      <div class="muted">Lade Charts...</div>
+    </div>
+  </div>
+
+  <script>
+    const chartsGrid = document.getElementById("chartsGrid");
+
+    (async function init() {
+      const resp = await fetch("/api/charts", { credentials: "same-origin" });
+      if (resp.status === 401) {
+        window.location.href = "/admin";
+        return;
+      }
+      if (!resp.ok) {
+        chartsGrid.innerHTML = `<div class="muted">Charts konnten nicht geladen werden (${resp.status}).</div>`;
+        return;
+      }
+      const charts = await resp.json();
+      chartsGrid.innerHTML = "";
+      if (!Array.isArray(charts) || charts.length === 0) {
+        chartsGrid.innerHTML = `<div class="muted">Noch keine Charts konfiguriert.</div>`;
+        return;
+      }
+      for (const c of charts) {
+        let count = 0;
+        try {
+          const arr = JSON.parse(c.tag_ids_json);
+          if (Array.isArray(arr)) count = arr.length;
+        } catch (_) {}
+        const card = document.createElement("div");
+        card.className = "card";
+        card.innerHTML = `
+          <div>
+            <h2>${c.title}</h2>
+            <div class="muted">Chart #${c.id} · ${count} Tag(s) · Standard: ${c.default_range_hours} h</div>
+          </div>
+          <div>
+            <a class="btn" href="/chart/${c.id}">Chart öffnen</a>
+          </div>
+        `;
+        chartsGrid.appendChild(card);
+      }
     })();
   </script>
 </body>

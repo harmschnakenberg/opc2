@@ -1,6 +1,6 @@
 mod certs;
-mod charts;
-mod dashboards;
+pub mod charts;
+pub mod dashboards;
 mod overview;
 mod plcs;
 mod tags;
@@ -220,6 +220,7 @@ pub(crate) fn render_admin_page(
     const reloadWorkerBtn = document.getElementById("reloadWorkerBtn");
     const sessionInfo = document.getElementById("sessionInfo");
     let currentUser = null;
+    window.currentUserRole = "viewer";
 
     function showStatus(msg, isError = false) {{
       statusBox.textContent = msg;
@@ -249,20 +250,34 @@ pub(crate) fn render_admin_page(
       }});
     }}
 
+    async function refreshCurrentUserRole() {{
+      try {{
+        const resp = await apiFetch("/api/auth/me");
+        if (resp.ok) {{
+          const me = await resp.json();
+          window.currentUserRole = String(me.role || "viewer").toLowerCase();
+          return me;
+        }}
+      }} catch (_) {{}}
+      window.currentUserRole = "viewer";
+      return null;
+    }}
+
     async function checkSession() {{
-      const resp = await apiFetch("/api/auth/me");
-      if (resp.ok) {{
-        currentUser = await resp.json();
+      const me = await refreshCurrentUserRole();
+      if (me) {{
+        currentUser = me;
         loginCard.classList.add("hidden");
         appSection.classList.remove("hidden");
         logoutBtn.classList.remove("hidden");
-        reloadWorkerBtn.classList.remove("hidden");
+        reloadWorkerBtn.classList.toggle("hidden", window.currentUserRole !== "admin");
         sessionInfo.textContent = `Angemeldet als ${{currentUser.username}} (${{currentUser.role}})`;
         if (typeof onAuthenticated === "function") {{
           await onAuthenticated();
         }}
       }} else {{
         currentUser = null;
+        window.currentUserRole = "viewer";
         loginCard.classList.remove("hidden");
         appSection.classList.add("hidden");
         logoutBtn.classList.add("hidden");
