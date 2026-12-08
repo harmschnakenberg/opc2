@@ -18,6 +18,10 @@ pub struct PlcConfig {
     pub message_mode: String,
     pub username: Option<String>,
     pub password: Option<String>,
+    /// Optionaler Pfad zum Benutzerzertifikat (DER/PEM) für zertifikatsbasierte Anmeldung.
+    pub user_cert_path: Option<String>,
+    /// Optionaler Pfad zum privaten Schlüsseleines Benutzerzertifikats.
+    pub user_private_key_path: Option<String>,
 }
 
 /// Konfigurationsdaten eines einzelnen OPC-UA-Messpunkts (Tags).

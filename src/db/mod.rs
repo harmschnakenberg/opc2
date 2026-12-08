@@ -116,8 +116,11 @@ impl DatabaseManager {
                 security_policy TEXT NOT NULL DEFAULT 'Basic256Sha256',
                 message_mode TEXT NOT NULL DEFAULT 'SignAndEncrypt',
                 username TEXT,
-                password TEXT
+                password TEXT,
+                user_cert_path TEXT,
+                user_private_key_path TEXT
             );
+
             CREATE TABLE IF NOT EXISTS tags (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 plc_id INTEGER NOT NULL,
@@ -166,6 +169,14 @@ impl DatabaseManager {
         )
         .execute(&self.config_pool)
         .await?;
+
+        // Migration für bestehende config.sqlite ohne User-Zertifikate NACH TEST WIEDER LÖSCHEN!
+        let _ = sqlx::query("ALTER TABLE plcs ADD COLUMN user_cert_path TEXT;")
+            .execute(&self.config_pool)
+            .await;
+        let _ = sqlx::query("ALTER TABLE plcs ADD COLUMN user_private_key_path TEXT;")
+            .execute(&self.config_pool)
+            .await;
 
         // // Migration für bestehende config.sqlite ohne Spalte `log_enabled` NACH TEST WIEDER LÖSCHEN!
         // let _ = sqlx::query("ALTER TABLE tags ADD COLUMN log_enabled INTEGER NOT NULL DEFAULT 1;")

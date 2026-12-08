@@ -1,7 +1,7 @@
 use super::render_admin_page;
 use axum::response::Html;
 
-/// Liefert die HTML-Seite zur Verwaltung der OPC-UA-Tags inkl. Adressraum-Browser (`GET /admin/tags`).
+/// Liefert die HTML-Seite zur Verwaltung der OPC-UA-Tags inkl. Baum-Browser (`GET /admin/tags`).
 pub(crate) async fn tags_admin_page() -> Html<String> {
     let main_html = r##"
       <section class="card">
@@ -32,19 +32,30 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
 
       <section class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:0.75rem;">
-          <div>
-            <h2 style="margin:0;">OPC-UA Adressraum durchsuchen (Browse)</h2>
-            <div id="browseBreadcrumb" class="muted" style="margin-top:0.25rem;">Pfad: Objects (i=85)</div>
-          </div>
+          <h2 style="margin:0;">OPC-UA Adressraum (Baumansicht)</h2>
           <div class="actions">
-            <button id="browseRootBtn" class="secondary small" type="button">Root (Objects)</button>
-            <button id="browseUpBtn" class="secondary small" type="button">Eine Ebene hoch</button>
-            <button id="browseRefreshBtn" class="small" type="button">Knoten laden</button>
+            <button id="browseRootBtn" class="secondary small" type="button">Root (Objects) laden</button>
+            <button id="expandAllLoadedBtn" class="secondary small" type="button">Geladene ausklappen</button>
+            <button id="collapseAllBtn" class="secondary small" type="button">Alle einklappen</button>
           </div>
         </div>
 
-        <div id="browseTreeBox" style="max-height:280px; overflow-y:auto; border:1px solid var(--border); border-radius:8px; padding:0.5rem; background:var(--panel-2);">
-          <div class="muted">Wähle eine SPS und klicke auf „Knoten laden“, um den Adressraum zu durchsuchen.</div>
+        <div class="grid-2" style="margin-bottom:0.75rem;">
+          <div>
+            <label for="browseFilterInput">Baum filtern (Name oder Node-ID)</label>
+            <input id="browseFilterInput" placeholder="z. B. Temp, DB1 oder ns=3..." style="margin-bottom:0;" />
+          </div>
+          <div>
+            <label for="jumpNodeInput">Direkt zu Node-ID springen</label>
+            <div style="display:flex; gap:0.5rem;">
+              <input id="jumpNodeInput" placeholder='z. B. ns=3;s="DB1"' style="margin-bottom:0;" />
+              <button id="jumpNodeBtn" class="small" type="button" style="white-space:nowrap;">Springen</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="browseTreeBox" style="max-height:380px; overflow-y:auto; border:1px solid var(--border); border-radius:8px; padding:0.6rem; background:var(--panel-2);">
+          <div class="muted">Wähle eine SPS und klicke auf „Root (Objects) laden“, um den Baum aufzubauen.</div>
         </div>
       </section>
 
@@ -99,102 +110,247 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
       const tagSubmitBtn = document.getElementById("tagSubmitBtn");
       const cancelEditTagBtn = document.getElementById("cancelEditTagBtn");
       const browseTreeBox = document.getElementById("browseTreeBox");
-      const browseBreadcrumb = document.getElementById("browseBreadcrumb");
+      const browseFilterInput = document.getElementById("browseFilterInput");
+      const jumpNodeInput = document.getElementById("jumpNodeInput");
 
-      let browseStack = [{ nodeId: "i=85", label: "Objects (i=85)" }];
+      // Baum-Zustand: { node_id, display_name, browse_name, node_class, is_variable, suggested_data_type, expanded, loaded, loading, children }
+      let rootTreeNodes = [];
 
-      function updateBreadcrumb() {
-        browseBreadcrumb.textContent = "Pfad: " + browseStack.map((s) => s.label).join(" / ");
+      function resetTreeState() {
+        rootTreeNodes = [];
+        browseTreeBox.innerHTML = `<div class="muted">Wähle eine SPS und klicke auf „Root (Objects) laden“.</div>`;
       }
 
-      function resetBrowseStack() {
-        browseStack = [{ nodeId: "i=85", label: "Objects (i=85)" }];
-        updateBreadcrumb();
+      function findNodeById(nodes, targetId) {
+        for (const n of nodes) {
+          if (n.node_id === targetId) return n;
+          if (n.children && n.children.length > 0) {
+            const found = findNodeById(n.children, targetId);
+            if (found) return found;
+          }
+        }
+        return null;
       }
 
-      async function browseNode(nodeId, label = null) {
+      async function fetchChildrenForNodeId(nodeId) {
+        const plcId = plcSelect.value;
+        const resp = await apiFetch(`/api/plcs/${plcId}/browse?node_id=${encodeURIComponent(nodeId)}`);
+        if (!resp.ok) {
+          throw new Error((await resp.text()) || `Browse fehlgeschlagen (${resp.status}).`);
+        }
+        const rawList = await resp.json();
+        return (Array.isArray(rawList) ? rawList : []).map((item) => ({
+          ...item,
+          expanded: false,
+          loaded: false,
+          loading: false,
+          children: [],
+        }));
+      }
+
+      async function loadRootTree() {
         const plcId = plcSelect.value;
         if (!plcId) {
           showStatus("Bitte zuerst eine SPS auswählen.", true);
           return;
         }
         clearStatus();
-        browseTreeBox.innerHTML = `<div class="muted">Lade OPC-UA Knoten für <code>${escapeHtml(nodeId)}</code>...</div>`;
+        browseTreeBox.innerHTML = `<div class="muted">Lade Root-Knoten (Objects, i=85)...</div>`;
+        try {
+          rootTreeNodes = await fetchChildrenForNodeId("i=85");
+          renderTree();
+        } catch (err) {
+          browseTreeBox.innerHTML = `<div class="muted">${escapeHtml(err.message)}</div>`;
+          showStatus(err.message, true);
+        }
+      }
 
-        const resp = await apiFetch(`/api/plcs/${plcId}/browse?node_id=${encodeURIComponent(nodeId)}`);
-        if (!resp.ok) {
-          const msg = (await resp.text()) || `Browse fehlgeschlagen (${resp.status}).`;
-          browseTreeBox.innerHTML = `<div class="muted">${escapeHtml(msg)}</div>`;
-          showStatus(msg, true);
+      async function toggleNodeExpand(node) {
+        if (node.expanded) {
+          node.expanded = false;
+          renderTree();
           return;
         }
+        if (!node.loaded && !node.loading) {
+          node.loading = true;
+          renderTree();
+          try {
+            node.children = await fetchChildrenForNodeId(node.node_id);
+            node.loaded = true;
+            node.expanded = true;
+          } catch (err) {
+            showStatus(err.message, true);
+          } finally {
+            node.loading = false;
+            renderTree();
+          }
+        } else if (node.loaded) {
+          node.expanded = true;
+          renderTree();
+        }
+      }
 
-        if (label) {
-          const existingIdx = browseStack.findIndex((s) => s.nodeId === nodeId);
-          if (existingIdx >= 0) {
-            browseStack = browseStack.slice(0, existingIdx + 1);
+      async function jumpToNodeId(rawNodeId) {
+        const target = (rawNodeId || "").trim();
+        if (!target) return;
+        const plcId = plcSelect.value;
+        if (!plcId) {
+          showStatus("Bitte zuerst eine SPS auswählen.", true);
+          return;
+        }
+        clearStatus();
+        try {
+          const children = await fetchChildrenForNodeId(target);
+          const existing = findNodeById(rootTreeNodes, target);
+          if (existing) {
+            existing.children = children;
+            existing.loaded = true;
+            existing.expanded = true;
           } else {
-            browseStack.push({ nodeId, label });
+            rootTreeNodes.unshift({
+              node_id: target,
+              display_name: target,
+              browse_name: target,
+              node_class: "Object",
+              is_variable: false,
+              suggested_data_type: "real",
+              expanded: true,
+              loaded: true,
+              loading: false,
+              children,
+            });
+          }
+          renderTree();
+          const el = browseTreeBox.querySelector(`[data-node-id="${CSS.escape(target)}"]`);
+          if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+        } catch (err) {
+          showStatus(err.message, true);
+        }
+      }
+
+      function setExpandedRecursive(nodes, exp) {
+        for (const n of nodes) {
+          n.expanded = exp;
+          if (n.children && n.children.length > 0) {
+            setExpandedRecursive(n.children, exp);
           }
         }
-        updateBreadcrumb();
+      }
 
-        const nodes = await resp.json();
+      function matchesFilter(node, query) {
+        if (!query) return true;
+        const q = query.toLowerCase();
+        const selfMatch =
+          (node.display_name || "").toLowerCase().includes(q) ||
+          (node.browse_name || "").toLowerCase().includes(q) ||
+          (node.node_id || "").toLowerCase().includes(q);
+        if (selfMatch) return true;
+        return (node.children || []).some((ch) => matchesFilter(ch, q));
+      }
+
+      function applyTagSelectionFromNode(n) {
+        const nameInput = document.getElementById("tagName");
+        const nodeInput = document.getElementById("tagNodeId");
+        const typeSelect = document.getElementById("tagDataType");
+        nodeInput.value = n.node_id;
+        if (!nameInput.value.trim()) {
+          nameInput.value = n.display_name;
+        }
+        if (n.suggested_data_type) {
+          typeSelect.value = String(n.suggested_data_type).toLowerCase();
+        }
+        tagForm.scrollIntoView({ behavior: "smooth" });
+        showStatus(`Knoten '${n.display_name}' (${n.node_id}) in das Formular übernommen.`);
+      }
+
+      function renderTree() {
+        const filterText = browseFilterInput.value.trim();
+        const isFiltering = filterText.length > 0;
         browseTreeBox.innerHTML = "";
-        if (!Array.isArray(nodes) || nodes.length === 0) {
-          browseTreeBox.innerHTML = `<div class="muted">Keine untergeordneten Knoten gefunden.</div>`;
+
+        if (!rootTreeNodes || rootTreeNodes.length === 0) {
+          browseTreeBox.innerHTML = `<div class="muted">Keine Knoten geladen.</div>`;
           return;
         }
 
-        for (const n of nodes) {
-          const row = document.createElement("div");
-          row.style.cssText = "display:flex; justify-content:space-between; align-items:center; gap:0.75rem; padding:0.45rem 0.5rem; border-bottom:1px solid var(--border);";
+        function appendBranch(nodes, depth) {
+          for (const n of nodes) {
+            if (!matchesFilter(n, filterText)) continue;
 
-          const left = document.createElement("div");
-          const kindBadge = n.is_variable ? "VAR" : escapeHtml(n.node_class);
-          left.innerHTML = `
-            <code>${kindBadge}</code>
-            <strong>${escapeHtml(n.display_name)}</strong>
-            <span class="muted">(${escapeHtml(n.browse_name)})</span>
-            <div class="muted"><code>${escapeHtml(n.node_id)}</code></div>
-          `;
+            const row = document.createElement("div");
+            row.setAttribute("data-node-id", n.node_id);
+            row.style.cssText = `
+              display:flex;
+              justify-content:space-between;
+              align-items:center;
+              gap:0.5rem;
+              padding:0.35rem 0.45rem;
+              margin-left:${depth * 18}px;
+              border-left:${depth > 0 ? "1px solid var(--border)" : "none"};
+              border-bottom:1px solid rgba(51,65,85,0.45);
+            `;
 
-          const right = document.createElement("div");
-          right.className = "actions";
+            const left = document.createElement("div");
+            left.style.cssText = "display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;";
 
-          const openBtn = document.createElement("button");
-          openBtn.type = "button";
-          openBtn.className = "secondary small";
-          openBtn.textContent = "Öffnen";
-          openBtn.addEventListener("click", () => browseNode(n.node_id, n.display_name));
-          right.appendChild(openBtn);
+            const expBtn = document.createElement("button");
+            expBtn.type = "button";
+            expBtn.className = "secondary small";
+            expBtn.style.cssText = "padding:0.15rem 0.45rem; font-family:monospace; min-width:26px;";
+            if (n.loading) {
+              expBtn.textContent = "…";
+            } else if (n.expanded || isFiltering) {
+              expBtn.textContent = "▾";
+            } else {
+              expBtn.textContent = "▸";
+            }
+            expBtn.title = n.expanded ? "Einklappen" : "Unterknoten laden / ausklappen";
+            expBtn.addEventListener("click", () => toggleNodeExpand(n));
 
-          if (n.is_variable) {
-            const pickBtn = document.createElement("button");
-            pickBtn.type = "button";
-            pickBtn.className = "small";
-            pickBtn.textContent = "Übernehmen";
-            pickBtn.addEventListener("click", () => {
-              const nameInput = document.getElementById("tagName");
-              const nodeInput = document.getElementById("tagNodeId");
-              const typeSelect = document.getElementById("tagDataType");
-              nodeInput.value = n.node_id;
-              if (!nameInput.value.trim()) {
-                nameInput.value = n.display_name;
-              }
-              if (n.suggested_data_type) {
-                typeSelect.value = String(n.suggested_data_type).toLowerCase();
-              }
-              tagForm.scrollIntoView({ behavior: "smooth" });
-              showStatus(`Node-ID '${n.node_id}' in das Tag-Formular übernommen.`);
+            const badge = document.createElement("code");
+            badge.textContent = n.is_variable ? "VAR" : n.node_class;
+
+            const titleSpan = document.createElement("span");
+            titleSpan.innerHTML = `<strong>${escapeHtml(n.display_name)}</strong> <span class="muted"><code>${escapeHtml(n.node_id)}</code></span>`;
+
+            left.appendChild(expBtn);
+            left.appendChild(badge);
+            left.appendChild(titleSpan);
+
+            const right = document.createElement("div");
+            right.className = "actions";
+
+            const focusBtn = document.createElement("button");
+            focusBtn.type = "button";
+            focusBtn.className = "secondary small";
+            focusBtn.textContent = "Als Basis";
+            focusBtn.title = "Diesen Knoten als Ausgangspunkt für Sprung/Suche nutzen";
+            focusBtn.addEventListener("click", () => {
+              jumpNodeInput.value = n.node_id;
+              if (!n.loaded) toggleNodeExpand(n);
             });
-            right.appendChild(pickBtn);
-          }
+            right.appendChild(focusBtn);
 
-          row.appendChild(left);
-          row.appendChild(right);
-          browseTreeBox.appendChild(row);
+            if (n.is_variable) {
+              const pickBtn = document.createElement("button");
+              pickBtn.type = "button";
+              pickBtn.className = "small";
+              pickBtn.textContent = "Übernehmen";
+              pickBtn.addEventListener("click", () => applyTagSelectionFromNode(n));
+              right.appendChild(pickBtn);
+            }
+
+            row.appendChild(left);
+            row.appendChild(right);
+            browseTreeBox.appendChild(row);
+
+            if ((n.expanded || isFiltering) && n.children && n.children.length > 0) {
+              appendBranch(n.children, depth + 1);
+            }
+          }
         }
+
+        appendBranch(rootTreeNodes, 0);
       }
 
       function resetTagForm() {
@@ -334,24 +490,26 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
 
       plcSelect.addEventListener("change", () => {
         resetTagForm();
-        resetBrowseStack();
+        resetTreeState();
         loadTagsForSelectedPlc();
       });
       document.getElementById("refreshTagsBtn").addEventListener("click", loadTagsForSelectedPlc);
-      document.getElementById("browseRootBtn").addEventListener("click", () => {
-        resetBrowseStack();
-        browseNode("i=85", "Objects (i=85)");
+      document.getElementById("browseRootBtn").addEventListener("click", loadRootTree);
+      document.getElementById("expandAllLoadedBtn").addEventListener("click", () => {
+        setExpandedRecursive(rootTreeNodes, true);
+        renderTree();
       });
-      document.getElementById("browseUpBtn").addEventListener("click", () => {
-        if (browseStack.length > 1) {
-          browseStack.pop();
-          const prev = browseStack[browseStack.length - 1];
-          browseNode(prev.nodeId, prev.label);
+      document.getElementById("collapseAllBtn").addEventListener("click", () => {
+        setExpandedRecursive(rootTreeNodes, false);
+        renderTree();
+      });
+      browseFilterInput.addEventListener("input", renderTree);
+      document.getElementById("jumpNodeBtn").addEventListener("click", () => jumpToNodeId(jumpNodeInput.value));
+      jumpNodeInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          jumpToNodeId(jumpNodeInput.value);
         }
-      });
-      document.getElementById("browseRefreshBtn").addEventListener("click", () => {
-        const cur = browseStack[browseStack.length - 1];
-        browseNode(cur.nodeId, cur.label);
       });
       cancelEditTagBtn.addEventListener("click", resetTagForm);
 

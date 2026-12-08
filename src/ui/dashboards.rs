@@ -55,8 +55,8 @@ pub(crate) async fn dashboards_admin_page() -> Html<String> {
               </select>
             </div>
             <div>
-              <label for="wTagId">Tag-ID</label>
-              <input id="wTagId" type="number" min="1" placeholder="1" />
+              <label for="wTagSelect">Tag (nach Name)</label>
+              <select id="wTagSelect" style="margin-bottom:0;"></select>
             </div>
             <div>
               <label for="wMin">Min (für Gauge)</label>
@@ -101,8 +101,31 @@ pub(crate) async fn dashboards_admin_page() -> Html<String> {
       const dashFormTitle = document.getElementById("dashFormTitle");
       const cancelEditDashBtn = document.getElementById("cancelEditDashBtn");
       const widgetsPreviewBody = document.getElementById("widgetsPreviewBody");
+      const wTagSelect = document.getElementById("wTagSelect");
 
       let draftWidgets = [];
+      let dashTagNameById = {};
+
+      async function loadDashAvailableTags() {
+        const plcResp = await apiFetch("/api/plcs");
+        if (!plcResp.ok) return;
+        const plcs = await plcResp.json();
+        wTagSelect.innerHTML = "";
+        dashTagNameById = {};
+
+        for (const plc of plcs) {
+          const tResp = await apiFetch(`/api/plcs/${plc.id}/tags`);
+          if (!tResp.ok) continue;
+          const tags = await tResp.json();
+          for (const t of tags) {
+            dashTagNameById[t.id] = t.name;
+            const opt = document.createElement("option");
+            opt.value = String(t.id);
+            opt.textContent = `${t.name} (${plc.name}, ${t.data_type})`;
+            wTagSelect.appendChild(opt);
+          }
+        }
+      }
 
       function renderDraftWidgets() {
         widgetsPreviewBody.innerHTML = "";
@@ -111,11 +134,14 @@ pub(crate) async fn dashboards_admin_page() -> Html<String> {
           return;
         }
         draftWidgets.forEach((w, idx) => {
+          const tagLabel = dashTagNameById[w.tag_id]
+            ? `${escapeHtml(dashTagNameById[w.tag_id])} (#${w.tag_id})`
+            : `#${w.tag_id}`;
           const tr = document.createElement("tr");
           tr.innerHTML = `
-            <td>${escapeHtml(w.title || ("Tag #" + w.tag_id))}</td>
+            <td>${escapeHtml(w.title || dashTagNameById[w.tag_id] || ("Tag #" + w.tag_id))}</td>
             <td><code>${escapeHtml(w.type)}</code></td>
-            <td>${w.tag_id}</td>
+            <td>${tagLabel}</td>
             <td>${w.min} .. ${w.max}</td>
             <td>${escapeHtml(w.unit || "")}</td>
             <td><button class="danger" type="button" data-rm="${idx}">Entfernen</button></td>
@@ -148,15 +174,15 @@ pub(crate) async fn dashboards_admin_page() -> Html<String> {
         renderDraftWidgets();
       }
 
-      document.getElementById("addWidgetBtn").addEventListener("click", () => {
-        const tagId = parseInt(document.getElementById("wTagId").value, 10);
+    document.getElementById("addWidgetBtn").addEventListener("click", () => {
+        const tagId = parseInt(wTagSelect.value, 10);
         if (!Number.isFinite(tagId) || tagId <= 0) {
-          showStatus("Bitte eine gültige Tag-ID für das Widget angeben.", true);
+          showStatus("Bitte einen gültigen Tag für das Widget auswählen.", true);
           return;
         }
         draftWidgets.push({
           id: "w_" + Date.now() + "_" + Math.floor(Math.random() * 1000),
-          title: document.getElementById("wTitle").value.trim() || `Tag #${tagId}`,
+          title: document.getElementById("wTitle").value.trim() || dashTagNameById[tagId] || `Tag #${tagId}`,
           type: document.getElementById("wType").value,
           tag_id: tagId,
           min: parseFloat(document.getElementById("wMin").value) || 0,
@@ -235,6 +261,7 @@ pub(crate) async fn dashboards_admin_page() -> Html<String> {
       cancelEditDashBtn.addEventListener("click", resetDashboardForm);
 
       async function onAuthenticated() {
+        await loadDashAvailableTags();
         renderDraftWidgets();
         await loadDashboards();
       }

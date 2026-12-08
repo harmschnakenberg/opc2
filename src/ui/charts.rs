@@ -31,18 +31,21 @@ pub(crate) async fn charts_admin_page() -> Html<String> {
         </div>
         <form id="chartForm">
           <input id="editChartId" type="hidden" />
-          <div class="grid-3">
+         <div class="grid-2">
             <div>
               <label for="chartTitle">Titel</label>
               <input id="chartTitle" required placeholder="z. B. Kessel Temperaturen" />
             </div>
             <div>
-              <label for="chartTagIds">Tag-IDs (kommagetrennt, z. B. 1, 2, 3)</label>
-              <input id="chartTagIds" required placeholder="1, 2" />
-            </div>
-            <div>
               <label for="chartDefaultHours">Standard-Zeitbereich (Stunden)</label>
               <input id="chartDefaultHours" type="number" min="1" max="2160" value="8" required />
+            </div>
+          </div>
+
+          <div style="margin-bottom:0.9rem;">
+            <label>Konfigurierte Tags auswählen (nach Name)</label>
+            <div id="chartTagPicker" style="max-height:220px; overflow-y:auto; border:1px solid var(--border); border-radius:8px; padding:0.6rem; background:var(--panel-2);">
+              <span class="muted">Lade verfügbare Tags...</span>
             </div>
           </div>
           <button type="submit">Chart speichern</button>
@@ -56,13 +59,67 @@ pub(crate) async fn charts_admin_page() -> Html<String> {
       const editChartId = document.getElementById("editChartId");
       const chartFormTitle = document.getElementById("chartFormTitle");
       const cancelEditChartBtn = document.getElementById("cancelEditChartBtn");
+const chartTagPicker = document.getElementById("chartTagPicker");
+      let availableTags = []; // [{ id, name, data_type, plcName }]
+      let tagNameById = {};
 
-      function resetChartForm() {
+      async function loadAvailableTags() {
+        const plcResp = await apiFetch("/api/plcs");
+        if (!plcResp.ok) return;
+        const plcs = await plcResp.json();
+        const collected = [];
+        const map = {};
+
+        for (const plc of plcs) {
+          const tResp = await apiFetch(`/api/plcs/${plc.id}/tags`);
+          if (!tResp.ok) continue;
+          const tags = await tResp.json();
+          for (const t of tags) {
+            collected.push({ ...t, plcName: plc.name });
+            map[t.id] = t.name;
+          }
+        }
+        availableTags = collected;
+        tagNameById = map;
+        renderTagPicker([]);
+      }
+
+      function renderTagPicker(selectedIds) {
+        const selectedSet = new Set((selectedIds || []).map(Number));
+        chartTagPicker.innerHTML = "";
+        if (availableTags.length === 0) {
+          chartTagPicker.innerHTML = `<span class="muted">Keine Tags konfiguriert.</span>`;
+          return;
+        }
+        for (const t of availableTags) {
+          const lbl = document.createElement("label");
+          lbl.style.cssText = "display:flex; align-items:center; gap:0.5rem; padding:0.25rem 0; color:var(--text); cursor:pointer;";
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.value = String(t.id);
+          cb.checked = selectedSet.has(Number(t.id));
+          cb.style.cssText = "width:auto; margin:0;";
+          lbl.appendChild(cb);
+          const span = document.createElement("span");
+          span.innerHTML = `<strong>${escapeHtml(t.name)}</strong> <span class="muted">(${escapeHtml(t.plcName)} · ${escapeHtml(t.data_type)})</span>`;
+          lbl.appendChild(span);
+          chartTagPicker.appendChild(lbl);
+        }
+      }
+
+      function getSelectedChartTagIds() {
+        return [...chartTagPicker.querySelectorAll('input[type="checkbox"]:checked')].map((cb) =>
+          parseInt(cb.value, 10)
+        );
+      }
+
+   function resetChartForm() {
         chartForm.reset();
         editChartId.value = "";
         document.getElementById("chartDefaultHours").value = "8";
         chartFormTitle.textContent = "Neues Chart anlegen";
         cancelEditChartBtn.classList.add("hidden");
+        renderTagPicker([]);
       }
 
       function startEditChart(c) {
@@ -70,7 +127,7 @@ pub(crate) async fn charts_admin_page() -> Html<String> {
         document.getElementById("chartTitle").value = c.title;
         let ids = [];
         try { ids = JSON.parse(c.tag_ids_json); } catch (_) {}
-        document.getElementById("chartTagIds").value = Array.isArray(ids) ? ids.join(", ") : "";
+        renderTagPicker(Array.isArray(ids) ? ids : []);
         document.getElementById("chartDefaultHours").value = c.default_range_hours;
         chartFormTitle.textContent = `Chart #${c.id} bearbeiten`;
         cancelEditChartBtn.classList.remove("hidden");
@@ -122,14 +179,11 @@ pub(crate) async fn charts_admin_page() -> Html<String> {
       chartForm.addEventListener("submit", async (e) => {
         e.preventDefault();
         clearStatus();
-        const tagIds = document.getElementById("chartTagIds").value
-          .split(",")
-          .map((s) => parseInt(s.trim(), 10))
-          .filter((n) => Number.isFinite(n) && n > 0);
-        if (tagIds.length === 0) {
-          showStatus("Bitte mindestens eine gültige Tag-ID eingeben.", true);
-          return;
-        }
+        const tagIds = getSelectedChartTagIds();
+          if (tagIds.length === 0) {
+            showStatus("Bitte mindestens einen Tag auswählen.", true);
+            return;
+          }
 
         const payload = {
           title: document.getElementById("chartTitle").value.trim(),
@@ -154,6 +208,7 @@ pub(crate) async fn charts_admin_page() -> Html<String> {
       cancelEditChartBtn.addEventListener("click", resetChartForm);
 
       async function onAuthenticated() {
+        await loadAvailableTags();
         await loadCharts();
       }
     "##;

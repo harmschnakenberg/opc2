@@ -339,21 +339,52 @@ impl OpcUaWorker {
         Ok(())
     }
 
-    /// Erstellt bei Bedarf ein `ClientUserToken` aus Benutzername und Passwort.
+    /// Erstellt bei Bedarf ein `ClientUserToken` entweder für Benutzerzertifikat
+    /// oder für Benutzername/Passwort (nie beides gleichzeitig).
     fn build_user_token(config: &PlcConfig) -> Option<(String, ClientUserToken)> {
+        let token_id = format!("user_{}", config.id);
+
+        let cert_path = config
+            .user_cert_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let key_path = config
+            .user_private_key_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+
+        if let (Some(cert), Some(key)) = (cert_path, key_path) {
+            let user = config
+                .username
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("cert_user")
+                .to_string();
+
+            return Some((
+                token_id,
+                ClientUserToken {
+                    user,
+                    password: None,
+                    cert_path: Some(cert.to_string()),
+                    private_key_path: Some(key.to_string()),
+                },
+            ));
+        }
+
         match (&config.username, &config.password) {
-            (Some(user), Some(pass)) if !user.is_empty() => {
-                let token_id = format!("user_{}", config.id);
-                Some((
-                    token_id,
-                    ClientUserToken {
-                        user: user.clone(),
-                        password: Some(pass.clone()),
-                        cert_path: Some(format!("{PKI_DIR}/user_cert.der")),
-                        private_key_path: Some(format!("{PKI_DIR}/user_key.pem")),
-                    },
-                ))
-            }
+            (Some(user), Some(pass)) if !user.trim().is_empty() => Some((
+                token_id,
+                ClientUserToken {
+                    user: user.trim().to_string(),
+                    password: Some(pass.clone()),
+                    cert_path: None,
+                    private_key_path: None,
+                },
+            )),
             _ => None,
         }
     }

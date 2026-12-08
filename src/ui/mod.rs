@@ -23,13 +23,13 @@ pub(crate) fn render_admin_page(
     page_script: &str,
 ) -> Html<String> {
     let nav_items = [
+        ("/admin", "Übersicht", "overview"),
+        ("/admin/users", "Benutzer", "users"),
+        ("/admin/certs", "Zertifikate", "certs"),
         ("/admin/plcs", "SPS-Konfiguration", "plcs"),
         ("/admin/tags", "Tags-Verwaltung", "tags"),
         ("/admin/dashboards", "Dashboards", "dashboards"),
         ("/admin/charts", "Charts", "charts"),
-        ("/admin/certs", "Zertifikate", "certs"),
-        ("/admin/users", "Benutzer", "users"),
-        ("/admin", "Übersicht", "overview"),
     ];
 
     let mut nav_links = String::new();

@@ -71,6 +71,14 @@ pub(crate) async fn plcs_admin_page() -> Html<String> {
               <label for="plcPass">OPC-UA Passwort (optional)</label>
               <input id="plcPass" type="password" autocomplete="new-password" />
             </div>
+            <div>
+              <label for="plcUserCertPath">Benutzerzertifikat-Pfad (optional)</label>
+              <input id="plcUserCertPath" placeholder="./pki/user_cert.der" />
+            </div>
+            <div>
+              <label for="plcUserKeyPath">Privater Schlüssel-Pfad (optional)</label>
+              <input id="plcUserKeyPath" placeholder="./pki/user_key.pem" />
+            </div>
           </div>
           <button id="plcSubmitBtn" type="submit">SPS anlegen</button>
         </form>
@@ -83,7 +91,7 @@ pub(crate) async fn plcs_admin_page() -> Html<String> {
       const editPlcId = document.getElementById("editPlcId");
       const plcFormTitle = document.getElementById("plcFormTitle");
       const plcSubmitBtn = document.getElementById("plcSubmitBtn");
-      const cancelEditPlcBtn = document.getElementById("cancelEditPlcBtn");
+      const cancelEditPlcBtn = document.getElementById("cancelEditPlcBtn");      
       let plcsCache = [];
 
       function resetPlcForm() {
@@ -92,6 +100,8 @@ pub(crate) async fn plcs_admin_page() -> Html<String> {
         plcFormTitle.textContent = "Neue SPS anlegen";
         plcSubmitBtn.textContent = "SPS anlegen";
         cancelEditPlcBtn.classList.add("hidden");
+        document.getElementById("plcUserCertPath").value = "";
+        document.getElementById("plcUserKeyPath").value = "";
       }
 
       function startEditPlc(plc) {
@@ -102,6 +112,8 @@ pub(crate) async fn plcs_admin_page() -> Html<String> {
         document.getElementById("plcMode").value = plc.message_mode;
         document.getElementById("plcUser").value = plc.username || "";
         document.getElementById("plcPass").value = plc.password || "";
+        document.getElementById("plcUserCertPath").value = plc.user_cert_path || "";
+        document.getElementById("plcUserKeyPath").value = plc.user_private_key_path || "";
         plcFormTitle.textContent = `SPS #${plc.id} bearbeiten`;
         plcSubmitBtn.textContent = "Änderungen speichern";
         cancelEditPlcBtn.classList.remove("hidden");
@@ -159,13 +171,18 @@ pub(crate) async fn plcs_admin_page() -> Html<String> {
         clearStatus();
         const usernameRaw = document.getElementById("plcUser").value.trim();
         const passwordRaw = document.getElementById("plcPass").value;
+        const certVal = document.getElementById("plcUserCertPath").value.trim();
+        const keyVal = document.getElementById("plcUserKeyPath").value.trim();
+
         const payload = {
-          name: document.getElementById("plcName").value.trim(),
-          endpoint_url: document.getElementById("plcEndpoint").value.trim(),
-          security_policy: document.getElementById("plcPolicy").value,
-          message_mode: document.getElementById("plcMode").value,
-          username: usernameRaw === "" ? null : usernameRaw,
-          password: passwordRaw === "" ? null : passwordRaw,
+                name: document.getElementById("plcName").value.trim(),
+                endpoint_url: document.getElementById("plcEndpoint").value.trim(),
+                security_policy: document.getElementById("plcPolicy").value,
+                message_mode: document.getElementById("plcMode").value,
+                username: usernameRaw === "" ? null : usernameRaw,
+                password: passwordRaw === "" ? null : passwordRaw,
+                user_cert_path: certVal === "" ? null : certVal,
+                user_private_key_path: keyVal === "" ? null : keyVal,
         };
 
         const id = editPlcId.value;
