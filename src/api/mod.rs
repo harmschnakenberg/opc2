@@ -3,7 +3,7 @@ mod browse;
 pub mod certs;
 pub mod charts;
 pub mod dashboards;
-mod history;
+pub mod history;
 mod notifications;
 mod plcs;
 mod tags;

@@ -1,3 +1,4 @@
+use crate::api::history::render_y_axis_grid;
 use crate::models::{ApiDataPoint, ValueKind};
 use chrono::{DateTime, TimeZone, Utc};
 use std::fmt::Write;
@@ -468,7 +469,7 @@ impl SvgChartGenerator {
         let time_axis = Self::build_time_axis(layout);
 
         let analog_axes = if sampled.iter().any(|s| s.style != ChartStyle::Digital) {
-            format!(
+            let mut axes = format!(
                 r##"<line x1="{x_left}" y1="{y_top}" x2="{x_left}" y2="{y_bot}" stroke="#585b70" stroke-width="1"/>
                    <line x1="{x_left}" y1="{y_bot}" x2="{x_right}" y2="{y_bot}" stroke="#585b70" stroke-width="1"/>
                    <text x="{x_right}" y="{y_top_txt}" text-anchor="end" fill="#cdd6f4" font-family="monospace" font-size="11">Max: {max_val:.2}</text>
@@ -478,7 +479,19 @@ impl SvgChartGenerator {
                 y_bot = analog_bottom,
                 min_val = layout.min_val,
                 max_val = layout.max_val,
-            )
+            );
+
+            render_y_axis_grid(
+                &mut axes,
+                layout.min_val,
+                layout.max_val,
+                layout.left_pad,
+                layout.plot_w,
+                layout.analog_top,
+                layout.analog_h,
+            );
+
+            axes
         } else {
             String::new()
         };

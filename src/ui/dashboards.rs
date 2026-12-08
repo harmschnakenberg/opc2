@@ -57,6 +57,7 @@ pub(crate) async fn dashboards_admin_page() -> Html<String> {
               <select id="wType">
                 <option value="gauge" selected>Gauge (Tacho/Skala)</option>
                 <option value="value">Numerischer Wert</option>
+                <option value="indicator">Leuchtmelder (Bool)</option>
               </select>    
             </div>
             <div>
@@ -66,6 +67,21 @@ pub(crate) async fn dashboards_admin_page() -> Html<String> {
             <div>
               <label for="wUnit">Einheit</label>
               <input id="wUnit" placeholder="z. B. bar, °C" />
+            </div>
+          </div>
+          
+          <div id="indicatorOnlyFields" class="grid-3 hidden" style="margin-top:0.25rem;">
+            <div>
+              <label for="wTrueLabel">Text bei TRUE (EIN)</label>
+              <input id="wTrueLabel" placeholder="z. B. EIN / AKTIV" />
+            </div>
+            <div>
+              <label for="wFalseLabel">Text bei FALSE (AUS)</label>
+              <input id="wFalseLabel" placeholder="z. B. AUS / INAKTIV" />
+            </div>
+            <div style="display:flex; align-items:center; gap:0.5rem; padding-top:1.2rem;">
+              <input id="wInvertBool" type="checkbox" style="width:auto; margin:0;" />
+              <label for="wInvertBool" style="margin:0; color:var(--text);">Logik invertieren (TRUE = Alarm/AUS)</label>
             </div>
           </div>
 
@@ -138,6 +154,7 @@ pub(crate) async fn dashboards_admin_page() -> Html<String> {
       const wHighFixedWrap = document.getElementById("wHighFixedWrap");
       const wTypeSelect = document.getElementById("wType");
       const gaugeOnlyFields = document.getElementById("gaugeOnlyFields");
+      const indicatorOnlyFields = document.getElementById("indicatorOnlyFields");
       const editWidgetIndex = document.getElementById("editWidgetIndex");
       const widgetEditorTitle = document.getElementById("widgetEditorTitle");
       const saveWidgetBtn = document.getElementById("saveWidgetBtn");
@@ -171,6 +188,13 @@ pub(crate) async fn dashboards_admin_page() -> Html<String> {
             });
       }
 
+      function syncWidgetTypeFields() {
+        const isGauge = wTypeSelect.value === "gauge";
+        const isIndicator = wTypeSelect.value === "indicator";
+        gaugeOnlyFields.classList.toggle("hidden", !isGauge);
+        indicatorOnlyFields.classList.toggle("hidden", !isIndicator);
+        if (isGauge) syncLimitSourceFields();
+      }
 
       function syncLimitSourceFields() {
         wLowFixedWrap.classList.toggle("hidden", wLowTagSelect.value !== "");
@@ -179,7 +203,9 @@ pub(crate) async fn dashboards_admin_page() -> Html<String> {
 
       function syncWidgetTypeFields() {
         const isGauge = wTypeSelect.value === "gauge";
+        const isIndicator = wTypeSelect.value === "indicator";
         gaugeOnlyFields.classList.toggle("hidden", !isGauge);
+        indicatorOnlyFields.classList.toggle("hidden", !isIndicator);
         if (isGauge) syncLimitSourceFields();
       }
 
@@ -197,7 +223,10 @@ pub(crate) async fn dashboards_admin_page() -> Html<String> {
         wHighTagSelect.value = "";
         document.getElementById("wLow").value = "";
         document.getElementById("wHigh").value = "";
-        syncWidgetTypeFields();
+        document.getElementById("wTrueLabel").value = "";
+        document.getElementById("wFalseLabel").value = "";
+        document.getElementById("wInvertBool").checked = false;
+        syncWidgetTypeFields();      
       }
 
       function setSelectIfExists(selectEl, val) {
@@ -227,6 +256,9 @@ pub(crate) async fn dashboards_admin_page() -> Html<String> {
         setSelectIfExists(wHighTagSelect, w.high_tag_id);
         document.getElementById("wLow").value = w.low ?? "";
         document.getElementById("wHigh").value = w.high ?? "";
+        document.getElementById("wTrueLabel").value = w.true_label || "";
+        document.getElementById("wFalseLabel").value = w.false_label || "";
+        document.getElementById("wInvertBool").checked = Boolean(w.invert_bool);
         syncWidgetTypeFields();
       }
 
@@ -242,6 +274,13 @@ pub(crate) async fn dashboards_admin_page() -> Html<String> {
       }
 
       function formatWidgetLimits(w) {
+        if (w.type === "indicator") {
+          const tLbl = w.true_label || "TRUE";
+          const fLbl = w.false_label || "FALSE";
+          const inv = w.invert_bool ? " · invertiert" : "";
+          return `Ein: ${escapeHtml(tLbl)} / Aus: ${escapeHtml(fLbl)}${inv}`;
+        }
+
         if (w.type !== "gauge") return `<span class="muted">–</span>`;
         const min = w.min ?? 0;
         const max = w.max ?? 100;
@@ -360,6 +399,10 @@ pub(crate) async fn dashboards_admin_page() -> Html<String> {
         const highTagId = type === "gauge" && wHighTagSelect.value ? parseInt(wHighTagSelect.value, 10) : null;
         const low = type === "gauge" && !lowTagId ? parseOptionalNum("wLow") : null;
         const high = type === "gauge" && !highTagId ? parseOptionalNum("wHigh") : null;
+        const isIndicator = type === "indicator";
+        const trueLabel = isIndicator ? document.getElementById("wTrueLabel").value.trim() : "";
+        const falseLabel = isIndicator ? document.getElementById("wFalseLabel").value.trim() : "";
+        const invertBool = isIndicator ? document.getElementById("wInvertBool").checked : false;
 
         if (type === "gauge" && max <= min) {
           showStatus("Bei einem Gauge muss Max größer als Min sein.", true);
@@ -387,6 +430,9 @@ pub(crate) async fn dashboards_admin_page() -> Html<String> {
           high,
           high_tag_id: highTagId,
           unit: document.getElementById("wUnit").value.trim(),
+          true_label: trueLabel || null,
+          false_label: falseLabel || null,
+          invert_bool: invertBool,
         };
 
         if (Number.isInteger(existingIdx) && existingIdx >= 0 && existingIdx < draftWidgets.length) {
@@ -550,6 +596,37 @@ pub(crate) async fn dashboard_view_page() -> Html<String> {
       font-weight: 600;
       font-size: 0.9rem;
     }
+    .lamp-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.55rem;
+      padding: 0.4rem 0;
+    }
+    .lamp-circle {
+      width: 64px;
+      height: 64px;
+      border-radius: 999px;
+      border: 3px solid #475569;
+      background: #1e293b;
+      transition: background-color 150ms ease, box-shadow 150ms ease, border-color 150ms ease;
+    }
+    .lamp-circle.on-ok {
+      background: #22c55e;
+      border-color: #86efac;
+      box-shadow: 0 0 18px rgba(34, 197, 94, 0.55);
+    }
+    .lamp-circle.on-alarm {
+      background: #ef4444;
+      border-color: #fca5a5;
+      box-shadow: 0 0 18px rgba(239, 68, 68, 0.55);
+    }
+    .lamp-state-text {
+      font-family: monospace;
+      font-size: 1rem;
+      font-weight: 700;
+    }
   </style>
 </head>
 <body>
@@ -633,9 +710,17 @@ pub(crate) async fn dashboard_view_page() -> Html<String> {
           ${highAlarmArc ? `<path d="${highAlarmArc}" fill="none" stroke="#ef4444" stroke-width="12" stroke-linecap="butt"/>` : ""}
           <line x1="${cx}" y1="${cy}" x2="${needle.x.toFixed(1)}" y2="${needle.y.toFixed(1)}" stroke="${needleColor}" stroke-width="4" stroke-linecap="round"/>
           <circle cx="${cx}" cy="${cy}" r="6" fill="#f1f5f9"/>
-          <text x="${cx}" y="122" text-anchor="middle" fill="${needleColor}" font-family="monospace" font-size="13" font-weight="700">${numVal.toFixed(2)} ${unit || ""}</text>
+          <text x="${cx}" y="122" text-anchor="middle" fill="${needleColor}" font-family="monospace" font-size="13" font-weight="700">${(Number.isInteger(Number(numVal)) ? Number(numVal).toFixed(0) : Number(numVal).toFixed(2)) } ${unit || ""}</text>
         </svg>
       `;
+    }
+
+    function isTruthyBoolValue(entry) {
+      if (!entry || entry.value === null || entry.value === undefined) return false;
+      if (typeof entry.value === "boolean") return entry.value;
+      if (typeof entry.value === "number") return entry.value !== 0;
+      const s = String(entry.value).trim().toLowerCase();
+      return s === "true" || s === "1" || s === "on" || s === "yes";
     }
 
     function renderWidgets() {
@@ -647,9 +732,41 @@ pub(crate) async fn dashboard_view_page() -> Html<String> {
         const effectiveHigh = resolveLimitValue(w.high, w.high_tag_id);
         const card = document.createElement("div");
         card.className = "widget-card";
-        const bodyHtml = w.type === "gauge"
-          ? gaugeSvg(val, w.min ?? 0, w.max ?? 100, w.unit || "", effectiveLow, effectiveHigh)
-          : `<div class="widget-val">${entry ? Number(val).toFixed(2) : "-"} ${w.unit || ""}</div>`;
+        // const bodyHtml = w.type === "gauge"
+        //   ? gaugeSvg(val, w.min ?? 0, w.max ?? 100, w.unit || "", effectiveLow, effectiveHigh)
+        //   : w.type === "indicator"
+        //     ? `<div class="lamp-wrap">
+        //         <div class="lamp-circle ${isTruthyBoolValue(entry) ? 'an-ok' : 'an-alarm'}"></div>
+        //         <div class="lamp-state-text">${isTruthyBoolValue(entry) ? (w.true_label || "TRUE") : (w.false_label || "FALSE")}</div>
+        //       </div>`
+        //     : `<div class="widget-val">${entry ? (Number.isInteger(Number(val)) ? Number(val).toFixed(0) : Number(val).toFixed(2)) : "-"} ${w.unit || ""}</div>`;
+        
+        
+        
+        let bodyHtml;
+        if (w.type === "gauge") {
+          bodyHtml = gaugeSvg(val, w.min ?? 0, w.max ?? 100, w.unit || "", effectiveLow, effectiveHigh);
+        } else if (w.type === "indicator") {
+          const rawBool = isTruthyBoolValue(entry);
+          const active = w.invert_bool ? !rawBool : rawBool;
+          const lampCls = active
+            ? (w.invert_bool ? "on-alarm" : "on-ok")
+            : "";
+          const stateLabel = entry
+            ? (rawBool ? (w.true_label || "EIN") : (w.false_label || "AUS"))
+            : "-";
+          const color = active ? (w.invert_bool ? "#f87171" : "#86efac") : "#94a3b8";
+          bodyHtml = `
+            <div class="lamp-wrap">
+              <div class="lamp-circle ${lampCls}"></div>
+              <div class="lamp-state-text" style="color:${color};">${escapeHtml(stateLabel)} ${escapeHtml(w.unit || "")}</div>
+            </div>
+          `;
+        } else {
+          bodyHtml = `<div class="widget-val">${entry ? valueToFixedOrInteger(Number(val), 2) : "-"} ${w.unit || ""}</div>`;
+        }
+        
+        
         card.innerHTML = `
           <div class="widget-title">${escapeHtml(w.title || ("Tag #" + w.tag_id))}</div>
           ${bodyHtml}
@@ -658,6 +775,12 @@ pub(crate) async fn dashboard_view_page() -> Html<String> {
         gridBoard.appendChild(card);
       }
     }
+
+  function valueToFixedOrInteger(value, decimals) {
+      if (Number.isInteger(value)) return value.toFixed(0);
+      return value.toFixed(decimals);
+    }
+
 
     function escapeHtml(str) {
       return String(str ?? "")

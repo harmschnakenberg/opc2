@@ -155,6 +155,83 @@ async fn load_series_data(
     Ok(loaded)
 }
 
+/// Berechnet eine lesbare Schrittweite für ca. `target_ticks` Unterteilungen.
+fn nice_step(span: f64, target_ticks: usize) -> f64 {
+    if !span.is_finite() || span <= 0.0 {
+        return 1.0;
+    }
+    let raw = span / (target_ticks.max(2) as f64);
+    let mag = 10_f64.powf(raw.log10().floor());
+    let norm = raw / mag;
+    let nice = if norm <= 1.0 {
+        1.0
+    } else if norm <= 2.0 {
+        2.0
+    } else if norm <= 2.5 {
+        2.5
+    } else if norm <= 5.0 {
+        5.0
+    } else {
+        10.0
+    };
+    nice * mag
+}
+
+/// Formatiert einen Y-Achsenwert kompakt ohne überflüssige Nachkommastellen.
+fn format_axis_val(v: f64, step: f64) -> String {
+    if v.abs() < 1e-12 {
+        return "0".to_string();
+    }
+    let decimals = if step >= 1.0 {
+        0
+    } else {
+        (-step.log10().floor()).clamp(0.0, 4.0) as usize
+    };
+    format!("{:.prec$}", v, prec = decimals)
+}
+
+/// Erzeugt horizontale Hilfslinien und Y-Achsen-Beschriftungen für den Plot-Bereich.
+pub fn render_y_axis_grid(
+    svg: &mut String,
+    min_val: f64,
+    max_val: f64,
+    pad_left: f64,
+    plot_width: f64,
+    pad_top: f64,
+    plot_height: f64,
+) {
+    let span = (max_val - min_val).max(1e-9);
+    let step = nice_step(span, 5);
+    let first_tick = (min_val / step).ceil() * step;
+
+    let mut tick = first_tick;
+    let mut guard = 0;
+    while tick <= max_val + step * 1e-6 && guard < 32 {
+        let ratio = ((tick - min_val) / span).clamp(0.0, 1.0);
+        let y = pad_top + plot_height * (1.0 - ratio);
+        let label = format_axis_val(tick, step);
+
+        // Horizontale Hilfslinie im Diagrammhintergrund
+        svg.push_str(&format!(
+            r##"<line x1="{x1:.1}" y1="{y:.1}" x2="{x2:.1}" y2="{y:.1}" stroke="#334155" stroke-width="1" stroke-dasharray="3,3" />"##,
+            x1 = pad_left,
+            x2 = pad_left + plot_width,
+            y = y
+        ));
+
+        // Y-Achsen-Beschriftung links neben dem Plot
+        svg.push_str(&format!(
+            r##"<text x="{x:.1}" y="{y:.1}" text-anchor="end" dominant-baseline="middle" fill="#94a3b8" font-family="monospace" font-size="11">{label}</text>"##,
+            x = pad_left - 8.0,
+            y = y,
+            label = label
+        ));
+
+        tick += step;
+        guard += 1;
+    }
+}
+
 /// Liefert Historienwerte eines Tags wahlweise als JSON oder als SVG-Chart.
 pub(super) async fn get_tag_history(
     State(state): State<ApiState>,
