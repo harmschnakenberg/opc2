@@ -250,12 +250,13 @@ pub(crate) async fn ensure_role(
 async fn require_roles(
     state: ApiState,
     allowed_roles: &'static [&'static str],
-    req: Request,
+    mut req: Request,
     next: Next,
 ) -> Response {
     match auth::resolve_current_user(&state, req.headers()).await {
         Ok(user) => {
             if allowed_roles.iter().any(|r| *r == user.role) {
+                req.extensions_mut().insert(user);
                 next.run(req).await
             } else {
                 (

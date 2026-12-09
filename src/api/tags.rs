@@ -20,6 +20,8 @@ pub struct CreateTagRequest {
     pub node_id: String,
     /// Optionaler logischer Datentyp (Default: `Real`).
     pub data_type: Option<ValueKind>,
+    /// Optionale physikalische Einheit des Messwerts.
+    pub unit: Option<String>,
     /// Optionaler Deadband-Schwellwert (Default: `0.1`).
     pub deadband: Option<f64>,
     /// Optionales Abtastintervall in Millisekunden (Default: `100`).
@@ -37,12 +39,26 @@ pub struct UpdateTagRequest {
     pub node_id: String,
     /// Neuer logischer Datentyp.
     pub data_type: ValueKind,
+    /// Optionale physikalische Einheit des Messwerts.
+    pub unit: Option<String>,
     /// Optionaler Deadband-Schwellwert (Default: `0.1`).
     pub deadband: Option<f64>,
     /// Neues Abtastintervall in Millisekunden.
     pub sampling_interval_ms: i64,
     /// Werte in Datenbank speichern
     pub log_enabled: Option<bool>,
+}
+
+/// Normalisiert eine optionale Einheit (`None` bei leerem oder reinem Whitespace-String).
+fn normalize_unit(unit: Option<String>) -> Option<String> {
+    unit.and_then(|s| {
+        let trimmed = s.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        }
+    })
 }
 
 /// Normalisiert einen optionalen Deadband-Wert auf einen gültigen Schwellwert (`>= 0.0`).
@@ -99,19 +115,21 @@ pub(super) async fn add_tag(
     }
 
     let data_type = payload.data_type.unwrap_or(ValueKind::Real);
+    let unit = normalize_unit(payload.unit);
     let deadband = normalize_deadband(payload.deadband);
     let sampling_interval =
         normalize_sampling_interval(payload.sampling_interval_ms.unwrap_or(100));
     let log_enabled = payload.log_enabled.unwrap_or(true);
 
     let res = sqlx::query(
-        "INSERT INTO tags (plc_id, name, node_id, data_type, deadband, sampling_interval_ms, log_enabled)
-         VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO tags (plc_id, name, node_id, data_type, unit, deadband, sampling_interval_ms, log_enabled)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(plc_id)
     .bind(&payload.name)
     .bind(&payload.node_id)
     .bind(data_type)
+    .bind(unit)
     .bind(deadband)
     .bind(sampling_interval)
     .bind(log_enabled)
@@ -139,18 +157,20 @@ pub(super) async fn update_tag(
     Path(tag_id): Path<i64>,
     Json(payload): Json<UpdateTagRequest>,
 ) -> Response {
+    let unit = normalize_unit(payload.unit);
     let deadband = normalize_deadband(payload.deadband);
     let sampling_interval = normalize_sampling_interval(payload.sampling_interval_ms);
     let log_enabled = payload.log_enabled.unwrap_or(true);
 
     let res = sqlx::query(
         "UPDATE tags
-         SET name = ?, node_id = ?, data_type = ?, deadband = ?, sampling_interval_ms = ?, log_enabled = ?
+         SET name = ?, node_id = ?, data_type = ?, unit = ?, deadband = ?, sampling_interval_ms = ?, log_enabled = ?
          WHERE id = ?",
     )
     .bind(&payload.name)
     .bind(&payload.node_id)
     .bind(payload.data_type)
+    .bind(unit)
     .bind(deadband)
     .bind(sampling_interval)
     .bind(log_enabled)

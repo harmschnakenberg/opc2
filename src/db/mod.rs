@@ -88,7 +88,7 @@ impl DatabaseManager {
         info!("Alle SQLite-Pools wurden sauber geschlossen.");
     }
 
-    async fn checkpoint_and_close_pool(name: &str, pool: sqlx::SqlitePool) {
+    pub(super) async fn checkpoint_and_close_pool(name: &str, pool: sqlx::SqlitePool) {
         if let Err(err) = pool.execute("PRAGMA wal_checkpoint(TRUNCATE);").await {
             tracing::warn!("WAL-Checkpoint für {name} fehlgeschlagen: {err:?}");
         }
@@ -127,6 +127,7 @@ impl DatabaseManager {
                 name TEXT NOT NULL,
                 node_id TEXT NOT NULL,
                 data_type TEXT NOT NULL DEFAULT 'real',
+                unit TEXT,
                 deadband REAL NOT NULL DEFAULT 0.1,
                 sampling_interval_ms INTEGER NOT NULL DEFAULT 1000,
                 log_enabled INTEGER NOT NULL DEFAULT 0,
@@ -178,8 +179,8 @@ impl DatabaseManager {
             .execute(&self.config_pool)
             .await;
 
-        // // Migration für bestehende config.sqlite ohne Spalte `log_enabled` NACH TEST WIEDER LÖSCHEN!
-        // let _ = sqlx::query("ALTER TABLE tags ADD COLUMN log_enabled INTEGER NOT NULL DEFAULT 1;")
+        // Migration für bestehende config.sqlite ohne Spalte `unit`
+        // let _ = sqlx::query("ALTER TABLE tags ADD COLUMN unit TEXT;")
         //     .execute(&self.config_pool)
         //     .await;
 

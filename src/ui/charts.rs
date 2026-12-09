@@ -34,7 +34,7 @@ pub(crate) async fn charts_admin_page() -> Html<String> {
          <div class="grid-2">
             <div>
               <label for="chartTitle">Titel</label>
-              <input id="chartTitle" required placeholder="z. B. Kessel Temperaturen" />
+              <input id="chartTitle" required placeholder="z. B. Raum 1 Raumtemperaturen" />
             </div>
             <div>
               <label for="chartDefaultHours">Standard-Zeitbereich (Stunden)</label>
@@ -310,6 +310,7 @@ pub(crate) async fn chart_view_page() -> Html<String> {
       color: var(--accent-text);
     }
     button.secondary { background: #334155; color: var(--text); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
     .chart-stage {
       position: relative;
       width: 100%;
@@ -336,12 +337,17 @@ pub(crate) async fn chart_view_page() -> Html<String> {
       position: absolute;
       top: 6px;
       left: 6px;
-      background: rgba(15, 23, 42, 0.92);
+      background: rgba(15, 23, 42, 0.94);
       font-family: monospace;
       font-size: 0.75rem;
-      padding: 0.12rem 0.4rem;
+      padding: 0.16rem 0.45rem;
       border-radius: 4px;
       white-space: nowrap;
+      pointer-events: auto;
+      cursor: ew-resize;
+      touch-action: none;
+      user-select: none;
+      z-index: 4;
     }
     .start-line .chart-cursor-badge {
       border: 1px solid var(--start-col);
@@ -352,48 +358,11 @@ pub(crate) async fn chart_view_page() -> Html<String> {
       border: 1px solid var(--end-col);
       color: #fde68a;
     }
-    .slider-track-wrap {
-      position: relative;
-      height: 36px;
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      margin-top: 0.4rem;
-      user-select: none;
-    }
-    .slider-range-bar {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      background: rgba(56, 189, 248, 0.22);
-      border-top: 2px solid var(--start-col);
-      border-bottom: 2px solid var(--end-col);
-    }
-    .slider-thumb {
-      position: absolute;
-      top: 50%;
-      width: 16px;
-      height: 26px;
-      margin-left: -8px;
-      margin-top: -13px;
-      border-radius: 4px;
-      border: 2px solid #fff;
-      cursor: ew-resize;
-      touch-action: none;
-    }
-    .slider-thumb.start-thumb {
-      background: var(--start-col);
-    }
-    .slider-thumb.end-thumb {
-      background: var(--end-col);
-    }
-    .slider-labels {
+    .zoom-actions {
       display: flex;
-      justify-content: space-between;
-      font-size: 0.84rem;
-      color: var(--muted);
-      margin-top: 0.35rem;
-      font-family: monospace;
+      gap: 0.5rem;
+      align-items: center;
+      margin-top: 0.85rem;
     }
     .legend-grid {
       display: grid;
@@ -477,27 +446,16 @@ pub(crate) async fn chart_view_page() -> Html<String> {
       <div class="chart-stage" id="chartStage">
         <div id="svgHost"><div class="muted">Lade SVG-Kurve...</div></div>
         <div id="chartCursorStartLine" class="chart-cursor-line start-line" style="left:0%;">
-          <div id="chartCursorStartBadge" class="chart-cursor-badge">-</div>
+          <div id="chartCursorStartBadge" class="chart-cursor-badge" title="Linke Zeitmarke im Diagramm verschieben">-</div>
         </div>
         <div id="chartCursorEndLine" class="chart-cursor-line end-line" style="left:100%;">
-          <div id="chartCursorEndBadge" class="chart-cursor-badge">-</div>
+          <div id="chartCursorEndBadge" class="chart-cursor-badge" title="Rechte Zeitmarke im Diagramm verschieben">-</div>
         </div>
       </div>
 
-      <div style="margin-top:1rem;">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
-          <span class="muted">Zeitbereich- &amp; Cursor-Slider (beide Slider setzen beim Loslassen den angezeigten Zeitbereich neu)</span>
-          <span id="momentTsLabel" class="muted" style="font-family:monospace;"></span>
-        </div>
-        <div id="sliderTrack" class="slider-track-wrap">
-          <div id="sliderRangeBar" class="slider-range-bar"></div>
-          <div id="thumbStart" class="slider-thumb start-thumb" title="Linker Cursor / Startzeit – beim Loslassen Zeitbereich neu setzen"></div>
-          <div id="thumbEnd" class="slider-thumb end-thumb" title="Rechter Cursor / Endzeit – beim Loslassen Zeitbereich neu setzen"></div>
-        </div>
-        <div class="slider-labels">
-          <span id="sliderStartLabel">Links / Start: -</span>
-          <span id="sliderEndLabel">Rechts / Ende: -</span>
-        </div>
+      <div class="zoom-actions">
+        <button id="zoomInBtn" type="button">Zoom in</button>
+        <button id="zoomOutBtn" class="secondary" type="button" disabled>Zoom out</button>
       </div>
 
       <div id="legendBox" class="legend-grid"></div>
@@ -507,6 +465,7 @@ pub(crate) async fn chart_view_page() -> Html<String> {
   <script>
     const chartId = parseInt(window.location.pathname.split("/").filter(Boolean).pop(), 10);
     const svgHost = document.getElementById("svgHost");
+    const chartStage = document.getElementById("chartStage");
     const chartCursorStartLine = document.getElementById("chartCursorStartLine");
     const chartCursorStartBadge = document.getElementById("chartCursorStartBadge");
     const chartCursorEndLine = document.getElementById("chartCursorEndLine");
@@ -514,19 +473,56 @@ pub(crate) async fn chart_view_page() -> Html<String> {
     const legendBox = document.getElementById("legendBox");
     const dtStart = document.getElementById("dtStart");
     const dtEnd = document.getElementById("dtEnd");
-    const sliderTrack = document.getElementById("sliderTrack");
-    const sliderRangeBar = document.getElementById("sliderRangeBar");
-    const thumbStart = document.getElementById("thumbStart");
-    const thumbEnd = document.getElementById("thumbEnd");
+    const zoomInBtn = document.getElementById("zoomInBtn");
+    const zoomOutBtn = document.getElementById("zoomOutBtn");
 
     let chartConfig = null;
     let tagIds = [];
+    let initialStartMs = 0;
+    let initialEndMs = 1;
     let windowStartMs = 0;
     let windowEndMs = 1;
     let ratioStart = 0.0;
     let ratioEnd = 1.0;
     let seriesPoints = {}; // tag_id -> [{ts, val}]
     let tagNames = {};     // tag_id -> name
+    let tagUnits = {};     // tag_id -> unit
+
+    const SERIES_PALETTE = [
+      "#89b4fa",
+      "#a6e3a1",
+      "#f9e2af",
+      "#f38ba8",
+      "#cba6f7",
+      "#94e2d5",
+    ];
+
+    function getSeriesColor(tagId, index) {
+      const paletteColor = SERIES_PALETTE[index % SERIES_PALETTE.length];
+      const svgEl = svgHost.querySelector("svg");
+      if (svgEl) {
+        const displayName = tagNames[tagId];
+        if (displayName) {
+          const texts = [...svgEl.querySelectorAll("text")];
+          const match = texts.find((t) => t.textContent && t.textContent.trim() === displayName);
+          if (match) {
+            const x = parseFloat(match.getAttribute("x"));
+            const y = parseFloat(match.getAttribute("y"));
+            const rects = [...svgEl.querySelectorAll("rect")];
+            const legRect = rects.find((r) => {
+              const rx = parseFloat(r.getAttribute("x"));
+              const ry = parseFloat(r.getAttribute("y"));
+              return Number.isFinite(rx) && Number.isFinite(ry) &&
+                     Math.abs(ry - (y - 4)) < 3 && rx < x && (x - rx) < 40;
+            });
+            if (legRect && legRect.getAttribute("fill")) {
+              return legRect.getAttribute("fill");
+            }
+          }
+        }
+      }
+      return paletteColor;
+    }
 
     function escapeHtml(value) {
       return String(value ?? "")
@@ -546,10 +542,6 @@ pub(crate) async fn chart_view_page() -> Html<String> {
       return Number.isNaN(t) ? null : t;
     }
 
-    function fmtTime(ms) {
-      return new Date(ms).toLocaleString("de-DE", { hour12: false });
-    }
-
     function fmtShortTime(ms) {
       return new Date(ms).toLocaleTimeString("de-DE", { hour12: false });
     }
@@ -562,28 +554,101 @@ pub(crate) async fn chart_view_page() -> Html<String> {
         else break;
       }
       if (chosen === null) chosen = points[0].val;
-      return typeof chosen === "number" ? chosen.toFixed(3).replace(/\.?0+$/, "") : String(chosen);
+      return typeof chosen === "number" ? chosen.toFixed(1).replace(/\.?0+$/, "") : String(chosen);
+    }
+
+    function formatValueWithUnit(rawValStr, unit) {
+      if (rawValStr === "-" || !unit) return rawValStr;
+      return `${rawValStr} ${unit}`;
     }
 
     function updateChartMeta() {
       if (!chartConfig) return;
-      const labels = tagIds.map((id) => tagNames[id] ? `${tagNames[id]} (#${id})` : `Tag #${id}`);
+      const labels = tagIds.map((id) => {
+        const base = tagNames[id] ? `${tagNames[id]} (#${id})` : `Tag #${id}`;
+        const unit = tagUnits[id];
+        return unit ? `${base} [${unit}]` : base;
+      });
       document.getElementById("chartMeta").textContent =
         `Chart #${chartConfig.id} · ${labels.join(", ")}`;
     }
 
+    function clientXToPlotRatio(clientX, metrics) {
+      const svgEl = svgHost.querySelector("svg");
+      const fallbackRect = svgEl ? svgEl.getBoundingClientRect() : chartStage.getBoundingClientRect();
+      const widthPx = Math.max(1, fallbackRect.width);
+
+      let leftPx = fallbackRect.left;
+      let plotWidthPx = widthPx;
+
+      if (
+        svgEl &&
+        Number.isFinite(metrics.minX) &&
+        Number.isFinite(metrics.maxX) &&
+        metrics.maxX > metrics.minX &&
+        metrics.vbWidth > 0
+      ) {
+        leftPx = fallbackRect.left + (metrics.minX / metrics.vbWidth) * widthPx;
+        plotWidthPx = Math.max(1, ((metrics.maxX - metrics.minX) / metrics.vbWidth) * widthPx);
+      }
+
+      return Math.min(1, Math.max(0, (clientX - leftPx) / plotWidthPx));
+    }
+
+    function applyRatioFromPointer(r, isStart) {
+      if (isStart) {
+        ratioStart = Math.min(r, ratioEnd - 0.01);
+      } else {
+        ratioEnd = Math.max(r, ratioStart + 0.01);
+      }
+      syncCursorUi();
+    }
+
+    function attachChartBadgeDrag(badgeEl, isStart) {
+      let dragging = false;
+      badgeEl.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dragging = true;
+        badgeEl.setPointerCapture(e.pointerId);
+      });
+      badgeEl.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+        const metrics = getPlotMetrics();
+        const r = clientXToPlotRatio(e.clientX, metrics);
+        applyRatioFromPointer(r, isStart);
+      });
+      const stopDrag = (e) => {
+        if (!dragging) return;
+        dragging = false;
+        if (e && e.pointerId !== undefined && badgeEl.hasPointerCapture(e.pointerId)) {
+          badgeEl.releasePointerCapture(e.pointerId);
+        }
+      };
+      badgeEl.addEventListener("pointerup", stopDrag);
+      badgeEl.addEventListener("pointercancel", stopDrag);
+    }
+
     function renderLegend(startMomentTs, endMomentTs) {
       legendBox.innerHTML = "";
-      for (const id of tagIds) {
+      tagIds.forEach((id, idx) => {
         const displayName = tagNames[id] || `Tag #${id}`;
-        const startValStr = valueAtTimestamp(seriesPoints[id], startMomentTs);
-        const endValStr = valueAtTimestamp(seriesPoints[id], endMomentTs);
+        const unit = tagUnits[id] || "";
+        const seriesColor = getSeriesColor(id, idx);
+        const startValStr = formatValueWithUnit(
+          valueAtTimestamp(seriesPoints[id], startMomentTs),
+          unit
+        );
+        const endValStr = formatValueWithUnit(
+          valueAtTimestamp(seriesPoints[id], endMomentTs),
+          unit
+        );
         const card = document.createElement("div");
         card.className = "legend-item";
         card.innerHTML = `
           <div>
-            <strong>${escapeHtml(displayName)}</strong>
-            <div class="muted">Tag #${id}</div>
+            <strong style="color:${escapeHtml(seriesColor)};">${escapeHtml(displayName)}</strong>
+            <div class="muted">Tag #${id}${unit ? ` · [${escapeHtml(unit)}]` : ""}</div>
           </div>
           <div class="legend-values">
             <div class="legend-val-box">
@@ -597,7 +662,7 @@ pub(crate) async fn chart_view_page() -> Html<String> {
           </div>
         `;
         legendBox.appendChild(card);
-      }
+      });
     }
 
     function getPlotMetrics() {
@@ -667,25 +732,24 @@ pub(crate) async fn chart_view_page() -> Html<String> {
       positionSingleCursor(chartCursorEndLine, chartCursorEndBadge, ratioEnd, eMs, metrics);
     }
 
-    function getSliderTimestamps() {
+    function getCursorTimestamps() {
       const span = Math.max(1, windowEndMs - windowStartMs);
       const sMs = Math.round(windowStartMs + ratioStart * span);
       const eMs = Math.round(windowStartMs + ratioEnd * span);
       return { sMs, eMs };
     }
 
-    function syncSlidersUi() {
-      sliderRangeBar.style.left = (ratioStart * 100) + "%";
-      sliderRangeBar.style.width = ((ratioEnd - ratioStart) * 100) + "%";
-      thumbStart.style.left = (ratioStart * 100) + "%";
-      thumbEnd.style.left = (ratioEnd * 100) + "%";
+    function updateZoomButtonsState() {
+      const hasSubSelection = ratioEnd - ratioStart < 0.999;
+      zoomInBtn.disabled = !hasSubSelection;
+      const isZoomedOutFromInitial =
+        windowStartMs !== initialStartMs || windowEndMs !== initialEndMs;
+      zoomOutBtn.disabled = !isZoomedOutFromInitial;
+    }
 
-      const { sMs, eMs } = getSliderTimestamps();
-      document.getElementById("sliderStartLabel").textContent = "Links / Start: " + fmtTime(sMs);
-      document.getElementById("sliderEndLabel").textContent = "Rechts / Ende: " + fmtTime(eMs);
-      document.getElementById("momentTsLabel").textContent =
-        `Angezeigt: ${fmtShortTime(windowStartMs)} – ${fmtShortTime(windowEndMs)} · Links @ ${fmtShortTime(sMs)} | Rechts @ ${fmtShortTime(eMs)}`;
-
+    function syncCursorUi() {
+      const { sMs, eMs } = getCursorTimestamps();
+      updateZoomButtonsState();
       positionCursorOverlays(sMs, eMs);
       renderLegend(sMs, eMs);
     }
@@ -694,18 +758,21 @@ pub(crate) async fn chart_view_page() -> Html<String> {
       const plcResp = await fetch("/api/plcs", { credentials: "same-origin" });
       if (!plcResp.ok) return;
       const plcs = await plcResp.json();
-      const map = {};
+      const nameMap = {};
+      const unitMap = {};
       for (const plc of plcs) {
         const tResp = await fetch(`/api/plcs/${plc.id}/tags`, { credentials: "same-origin" });
         if (!tResp.ok) continue;
         const tags = await tResp.json();
         for (const t of tags) {
-          map[t.id] = t.name;
+          nameMap[t.id] = t.name;
+          unitMap[t.id] = typeof t.unit === "string" ? t.unit.trim() : "";
         }
       }
-      tagNames = map;
+      tagNames = nameMap;
+      tagUnits = unitMap;
       updateChartMeta();
-      const { sMs, eMs } = getSliderTimestamps();
+      const { sMs, eMs } = getCursorTimestamps();
       renderLegend(sMs, eMs);
     }
 
@@ -718,7 +785,7 @@ pub(crate) async fn chart_view_page() -> Html<String> {
           seriesPoints[id] = await r.json();
         }
       }
-      const { sMs, eMs } = getSliderTimestamps();
+      const { sMs, eMs } = getCursorTimestamps();
       renderLegend(sMs, eMs);
     }
 
@@ -735,61 +802,46 @@ pub(crate) async fn chart_view_page() -> Html<String> {
         return;
       }
       svgHost.innerHTML = await resp.text();
-      syncSlidersUi();
+      syncCursorUi();
       await loadSeriesJson(startMs, endMs);
     }
 
-    function applyVisibleWindow(startMs, endMs) {
+    function applyVisibleWindow(startMs, endMs, isInitialRange = false) {
+      if (isInitialRange) {
+        initialStartMs = startMs;
+        initialEndMs = endMs;
+      }
       windowStartMs = startMs;
       windowEndMs = endMs;
       ratioStart = 0.0;
       ratioEnd = 1.0;
       dtStart.value = toLocalInputVal(windowStartMs);
       dtEnd.value = toLocalInputVal(windowEndMs);
-      syncSlidersUi();
+      syncCursorUi();
       loadSvgChart(windowStartMs, windowEndMs);
     }
 
     function setHoursPreset(hours) {
       const now = Date.now();
-      applyVisibleWindow(now - hours * 3600 * 1000, now);
+      applyVisibleWindow(now - hours * 3600 * 1000, now, true);
     }
 
-    function attachDrag(thumb, isStart) {
-      let dragging = false;
-      thumb.addEventListener("pointerdown", (e) => {
-        dragging = true;
-        thumb.setPointerCapture(e.pointerId);
-      });
-      thumb.addEventListener("pointermove", (e) => {
-        if (!dragging) return;
-        const rect = sliderTrack.getBoundingClientRect();
-        const r = Math.min(1, Math.max(0, (e.clientX - rect.left) / Math.max(1, rect.width)));
-        if (isStart) {
-          ratioStart = Math.min(r, ratioEnd - 0.01);
-        } else {
-          ratioEnd = Math.max(r, ratioStart + 0.01);
-        }
-        syncSlidersUi();
-      });
-      thumb.addEventListener("pointerup", () => {
-        if (!dragging) return;
-        dragging = false;
-        // Beide Slider setzen beim Loslassen den angezeigten Zeitbereich neu auf [sMs, eMs],
-        // sofern der Bereich tatsächlich verändert wurde.
-        const moved = isStart ? (ratioStart > 0.005) : (ratioEnd < 0.995);
-        if (moved) {
-          const { sMs, eMs } = getSliderTimestamps();
-          if (eMs > sMs) {
-            applyVisibleWindow(sMs, eMs);
-          }
-        }
-      });
-    }
+    attachChartBadgeDrag(chartCursorStartBadge, true);
+    attachChartBadgeDrag(chartCursorEndBadge, false);
+    window.addEventListener("resize", syncCursorUi);
 
-    attachDrag(thumbStart, true);
-    attachDrag(thumbEnd, false);
-    window.addEventListener("resize", syncSlidersUi);
+    zoomInBtn.addEventListener("click", () => {
+      const { sMs, eMs } = getCursorTimestamps();
+      if (eMs > sMs) {
+        applyVisibleWindow(sMs, eMs, false);
+      }
+    });
+
+    zoomOutBtn.addEventListener("click", () => {
+      if (initialEndMs > initialStartMs) {
+        applyVisibleWindow(initialStartMs, initialEndMs, false);
+      }
+    });
 
     document.getElementById("btn8h").addEventListener("click", () => setHoursPreset(8));
     document.getElementById("btn24h").addEventListener("click", () => setHoursPreset(24));
@@ -797,7 +849,7 @@ pub(crate) async fn chart_view_page() -> Html<String> {
       const s = fromLocalInputVal(dtStart.value);
       const e = fromLocalInputVal(dtEnd.value);
       if (!s || !e || e <= s) return;
-      applyVisibleWindow(s, e);
+      applyVisibleWindow(s, e, true);
     });
 
     (async function init() {

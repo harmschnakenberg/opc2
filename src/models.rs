@@ -32,6 +32,8 @@ pub struct TagConfig {
     pub name: String,
     pub node_id: String,
     pub data_type: ValueKind,
+    /// Optionale physikalische Einheit des Messwerts (z. B. `°C`, `bar`, `rpm`).
+    pub unit: Option<String>,
     pub deadband: f64,
     pub sampling_interval_ms: i64,
     /// `true`: dauerhaft in Tages-SQLite speichern; `false`: nur bei aktivem Dashboard abonnieren.

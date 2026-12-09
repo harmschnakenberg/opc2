@@ -20,6 +20,7 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
               <th>Name</th>
               <th>Node-ID</th>
               <th>Datentyp</th>
+              <th>Einheit</th>
               <th>Deadband</th>
               <th>Intervall (ms)</th>
               <th>Logging</th>
@@ -30,7 +31,7 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
         </table>
       </section>
 
-      <section class="card">
+            <section class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:0.75rem;">
           <h2 style="margin:0;">OPC-UA Adressraum (Baumansicht)</h2>
           <div class="actions">
@@ -54,7 +55,7 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
           </div>
         </div>
 
-        <div id="browseTreeBox" style="max-height:380px; overflow-y:auto; border:1px solid var(--border); border-radius:8px; padding:0.6rem; background:var(--panel-2);">
+        <div id="browseTreeBox" style="max-height:680px; overflow-y:auto; border:1px solid var(--border); border-radius:8px; padding:0.6rem; background:var(--panel-2);">
           <div class="muted">Wähle eine SPS und klicke auf „Root (Objects) laden“, um den Baum aufzubauen.</div>
         </div>
       </section>
@@ -69,7 +70,7 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
           <div class="grid-3">
             <div>
               <label for="tagName">Tag-Name</label>
-              <input id="tagName" required placeholder="z. B. Temperatur Kessel 1" />
+              <input id="tagName" required placeholder="z. B. Temperatur Raum 1" />
             </div>
             <div>
               <label for="tagNodeId">OPC-UA Node-ID</label>
@@ -82,6 +83,10 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
                 <option value="int">int (Ganzzahl)</option>
                 <option value="bool">bool (Digital)</option>
               </select>
+            </div>
+            <div>
+              <label for="tagUnit">Einheit (optional)</label>
+              <input id="tagUnit" placeholder="z. B. °C, bar, rpm" />
             </div>
             <div>
               <label for="tagDeadband">Deadband (&ge; 0)</label>
@@ -369,6 +374,7 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
       function resetTagForm() {
         tagForm.reset();
         editTagId.value = "";
+        document.getElementById("tagUnit").value = "";
         document.getElementById("tagDeadband").value = "0.1";
         document.getElementById("tagInterval").value = "1000";
         document.getElementById("tagLogEnabled").checked = true;
@@ -382,6 +388,7 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
         document.getElementById("tagName").value = tag.name;
         document.getElementById("tagNodeId").value = tag.node_id;
         document.getElementById("tagDataType").value = String(tag.data_type).toLowerCase();
+        document.getElementById("tagUnit").value = tag.unit || "";
         document.getElementById("tagDeadband").value = tag.deadband;
         document.getElementById("tagInterval").value = tag.sampling_interval_ms;
         document.getElementById("tagLogEnabled").checked = tag.log_enabled !== false;
@@ -401,7 +408,7 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
         plcSelect.innerHTML = "";
         if (plcs.length === 0) {
           plcSelect.innerHTML = `<option value="">Keine SPS vorhanden</option>`;
-          tagsBody.innerHTML = `<tr><td colspan="8" class="muted">Bitte zuerst unter „SPS-Konfiguration“ eine SPS anlegen.</td></tr>`;
+          tagsBody.innerHTML = `<tr><td colspan="9" class="muted">Bitte zuerst unter „SPS-Konfiguration“ eine SPS anlegen.</td></tr>`;
           return;
         }
 
@@ -431,7 +438,7 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
         const tags = await resp.json();
         tagsBody.innerHTML = "";
         if (tags.length === 0) {
-          tagsBody.innerHTML = `<tr><td colspan="8" class="muted">Für diese SPS sind noch keine Tags angelegt.</td></tr>`;
+          tagsBody.innerHTML = `<tr><td colspan="9" class="muted">Für diese SPS sind noch keine Tags angelegt.</td></tr>`;
           return;
         }
         for (const tag of tags) {
@@ -442,6 +449,7 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
             <td>${escapeHtml(tag.name)}</td>
             <td><code>${escapeHtml(tag.node_id)}</code></td>
             <td>${escapeHtml(tag.data_type)}</td>
+            <td>${escapeHtml(tag.unit || "–")}</td>
             <td>${tag.deadband}</td>
             <td>${tag.sampling_interval_ms}</td>
             <td>${logBadge}</td>
@@ -479,10 +487,12 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
           return;
         }
 
+        const rawUnit = document.getElementById("tagUnit").value.trim();
         const payload = {
           name: document.getElementById("tagName").value.trim(),
           node_id: document.getElementById("tagNodeId").value.trim(),
           data_type: document.getElementById("tagDataType").value,
+          unit: rawUnit.length > 0 ? rawUnit : null,
           deadband: parseFloat(document.getElementById("tagDeadband").value),
           sampling_interval_ms: parseInt(document.getElementById("tagInterval").value, 10),
           log_enabled: document.getElementById("tagLogEnabled").checked,

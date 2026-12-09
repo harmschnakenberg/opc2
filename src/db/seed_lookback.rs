@@ -13,10 +13,62 @@ impl DatabaseManager {
         let (pool, created_now) = self.open_daily_pool_internal(date).await?;
         if created_now {
             self.write_day_seed_values(&pool, date).await;
+            self.vacuum_previous_day_db(date).await;
         }
         Ok(pool)
     }
 
+    /// Schließt den Pool des Vortags (falls geöffnet), führt ein WAL-Checkpoint aus
+    /// und verdichtet die vorherige Tagesdatei im Hintergrund mit `VACUUM`.
+    async fn vacuum_previous_day_db(&self, current_date: NaiveDate) {
+        let Some(prev_date) = current_date.pred_opt() else {
+            return;
+        };
+        let prev_key = prev_date.format("%Y-%m-%d").to_string();
+        let prev_path = self.daily_db_path(prev_date);
+
+        if !prev_path.exists() {
+            return;
+        }
+
+        // Falls der Pool des Vortags noch im Cache liegt, sauber checkpointen und schließen
+        let prev_pool = {
+            let mut guard = self.daily_pools.write().await;
+            guard.remove(&prev_key)
+        };
+        if let Some(pool) = prev_pool {
+            Self::checkpoint_and_close_pool(&format!("Tages-DB ({prev_key})"), pool).await;
+        }
+
+        let Some(path_str) = prev_path.to_str().map(ToString::to_string) else {
+            return;
+        };
+
+        tokio::spawn(async move {
+            match Self::connect_sqlite(&path_str).await {
+                Ok(vac_pool) => {
+                    if let Err(err) = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE);")
+                        .execute(&vac_pool)
+                        .await
+                    {
+                        tracing::warn!(
+                            "WAL-Checkpoint vor VACUUM für {path_str} fehlgeschlagen: {err:?}"
+                        );
+                    }
+                    if let Err(err) = sqlx::query("VACUUM;").execute(&vac_pool).await {
+                        tracing::warn!("VACUUM für {path_str} fehlgeschlagen: {err:?}");
+                    } else {
+                        tracing::info!("VACUUM für {path_str} abgeschlossen.");
+                    }
+                    vac_pool.close().await;
+                }
+                Err(err) => {
+                    tracing::warn!("Konnte {path_str} für VACUUM nicht öffnen: {err:?}");
+                }
+            }
+        });
+    }
+    
     /// Öffnet oder erstellt den Tages-Pool ohne Seed-Schreiben (verhindert Rekursion).
     pub(crate) async fn open_daily_pool_internal(
         &self,

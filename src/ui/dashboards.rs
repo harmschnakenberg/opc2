@@ -50,7 +50,7 @@ pub(crate) async fn dashboards_admin_page() -> Html<String> {
           <div class="grid-3">
             <div>
               <label for="wTitle">Widget-Titel</label>
-              <input id="wTitle" placeholder="z. B. Kesseldruck" />
+              <input id="wTitle" placeholder="z. B. Kondensationsdruck" />
             </div>
             <div>
               <label for="wType">Widget-Typ</label>
