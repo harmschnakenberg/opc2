@@ -4,8 +4,9 @@ mod history_query;
 mod seed_lookback;
 mod snapshot;
 
-use crate::models::LiveTagValue;
-use crate::models::{PlcConfig, TagConfig, ValueKind};
+use crate::models::{
+    LiveTagValue, PlcConfig, SetpointItemConfig, SetpointViewConfig, TagConfig, ValueKind,
+};
 use anyhow::Result;
 pub use auth::{AuthUser, SESSION_TTL_MS};
 use chrono::NaiveDate;
@@ -69,7 +70,6 @@ impl DatabaseManager {
     pub async fn shutdown_and_checkpoint(&self) {
         info!("Starte WAL-Checkpoint (TRUNCATE) und Schließen der SQLite-Pools...");
 
-        // 1. Tages-Pools aus dem Cache sammeln und bereinigen
         let daily_pools: Vec<(String, sqlx::SqlitePool)> = {
             let mut guard = self.daily_pools.write().await;
             guard
@@ -82,7 +82,6 @@ impl DatabaseManager {
             Self::checkpoint_and_close_pool(&format!("Tages-DB ({label})"), pool).await;
         }
 
-        // 2. Konfigurations-Pool checkpointen und schließen
         Self::checkpoint_and_close_pool("Config-DB", self.config_pool.clone()).await;
 
         info!("Alle SQLite-Pools wurden sauber geschlossen.");
@@ -106,7 +105,7 @@ impl DatabaseManager {
         Ok(SqlitePool::connect_with(options).await?)
     }
 
-    /// Erstellt die Tabellen `plcs` und `tags` sowie Initialdaten falls noch nicht vorhanden.
+    /// Erstellt die Tabellen und führt Schema-Migrationen für bestehende Datenbanken aus.
     async fn init_config_schema(&self) -> Result<()> {
         sqlx::query(
             "CREATE TABLE IF NOT EXISTS plcs (
@@ -131,12 +130,14 @@ impl DatabaseManager {
                 deadband REAL NOT NULL DEFAULT 0.1,
                 sampling_interval_ms INTEGER NOT NULL DEFAULT 1000,
                 log_enabled INTEGER NOT NULL DEFAULT 0,
+                writable INTEGER NOT NULL DEFAULT 0,
+                min_write_role TEXT,
                 FOREIGN KEY(plc_id) REFERENCES plcs(id) ON DELETE CASCADE
             );
-            
-            INSERT INTO plcs (name, endpoint_url) 
+
+            INSERT INTO plcs (name, endpoint_url)
                 SELECT 'Dummy S7-1500', 'opc.tcp://WIN11RUST:48450' WHERE NOT EXISTS ( SELECT 1 FROM plcs WHERE endpoint_url = 'opc.tcp://WIN11RUST:48450' );
-            INSERT INTO tags (plc_id, name, node_id, data_type) 
+            INSERT INTO tags (plc_id, name, node_id, data_type)
                 SELECT (SELECT id FROM plcs LIMIT 1), 'Test Counter', 'ns=2;s=Simulation.Dynamic.Counter', 'int' WHERE NOT EXISTS ( SELECT 1 FROM tags WHERE name = 'Test Counter');
 
             CREATE TABLE IF NOT EXISTS charts (
@@ -149,6 +150,24 @@ impl DatabaseManager {
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 title TEXT NOT NULL,
                 widgets_json TEXT NOT NULL DEFAULT '[]'
+            );
+
+            CREATE TABLE IF NOT EXISTS setpoint_views (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS setpoint_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                view_id INTEGER NOT NULL,
+                description TEXT NOT NULL,
+                actual_tag_id INTEGER NOT NULL,
+                setpoint_tag_id INTEGER NOT NULL,
+                min_val REAL NOT NULL,
+                max_val REAL NOT NULL,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                FOREIGN KEY(view_id) REFERENCES setpoint_views(id) ON DELETE CASCADE,
+                FOREIGN KEY(actual_tag_id) REFERENCES tags(id) ON DELETE CASCADE,
+                FOREIGN KEY(setpoint_tag_id) REFERENCES tags(id) ON DELETE CASCADE
             );
 
             CREATE TABLE IF NOT EXISTS users (
@@ -171,18 +190,18 @@ impl DatabaseManager {
         .execute(&self.config_pool)
         .await?;
 
-        // Migration für bestehende config.sqlite ohne User-Zertifikate NACH TEST WIEDER LÖSCHEN!
         let _ = sqlx::query("ALTER TABLE plcs ADD COLUMN user_cert_path TEXT;")
             .execute(&self.config_pool)
             .await;
         let _ = sqlx::query("ALTER TABLE plcs ADD COLUMN user_private_key_path TEXT;")
             .execute(&self.config_pool)
             .await;
-
-        // Migration für bestehende config.sqlite ohne Spalte `unit`
-        // let _ = sqlx::query("ALTER TABLE tags ADD COLUMN unit TEXT;")
-        //     .execute(&self.config_pool)
-        //     .await;
+        let _ = sqlx::query("ALTER TABLE tags ADD COLUMN writable INTEGER NOT NULL DEFAULT 0;")
+            .execute(&self.config_pool)
+            .await;
+        let _ = sqlx::query("ALTER TABLE tags ADD COLUMN min_write_role TEXT;")
+            .execute(&self.config_pool)
+            .await;
 
         Ok(())
     }
@@ -225,6 +244,26 @@ impl DatabaseManager {
         Ok(row)
     }
 
+    /// Liefert einen einzelnen Tag anhand seiner ID.
+    pub async fn get_tag_by_id(&self, tag_id: i64) -> Result<Option<TagConfig>> {
+        Ok(
+            sqlx::query_as::<_, TagConfig>("SELECT * FROM tags WHERE id = ?")
+                .bind(tag_id)
+                .fetch_optional(&self.config_pool)
+                .await?,
+        )
+    }
+
+    /// Liefert einen einzelnen SPS-Eintrag anhand seiner ID.
+    pub async fn get_plc_by_id(&self, plc_id: i64) -> Result<Option<PlcConfig>> {
+        Ok(
+            sqlx::query_as::<_, PlcConfig>("SELECT * FROM plcs WHERE id = ?")
+                .bind(plc_id)
+                .fetch_optional(&self.config_pool)
+                .await?,
+        )
+    }
+
     /// Liefert alle konfigurierten SPSen aus der Datenbank.
     pub async fn get_all_plcs(&self) -> Result<Vec<PlcConfig>> {
         Ok(sqlx::query_as::<_, PlcConfig>("SELECT * FROM plcs")
@@ -235,7 +274,7 @@ impl DatabaseManager {
     /// Liefert alle Tags, die einer bestimmten SPS zugeordnet sind.
     pub async fn get_tags_for_plc(&self, plc_id: i64) -> Result<Vec<TagConfig>> {
         Ok(
-            sqlx::query_as::<_, TagConfig>("SELECT * FROM tags WHERE plc_id = ?")
+            sqlx::query_as::<_, TagConfig>("SELECT * FROM tags WHERE plc_id = ? ORDER BY id ASC")
                 .bind(plc_id)
                 .fetch_all(&self.config_pool)
                 .await?,
@@ -287,6 +326,55 @@ impl DatabaseManager {
             "SELECT id, title, widgets_json FROM dashboards WHERE id = ?",
         )
         .bind(dashboard_id)
+        .fetch_optional(&self.config_pool)
+        .await?)
+    }
+
+    pub async fn get_all_setpoint_views(&self) -> Result<Vec<SetpointViewConfig>> {
+        Ok(sqlx::query_as::<_, SetpointViewConfig>(
+            "SELECT id, title FROM setpoint_views ORDER BY id ASC",
+        )
+        .fetch_all(&self.config_pool)
+        .await?)
+    }
+
+    pub async fn get_setpoint_view_by_id(
+        &self,
+        view_id: i64,
+    ) -> Result<Option<SetpointViewConfig>> {
+        Ok(sqlx::query_as::<_, SetpointViewConfig>(
+            "SELECT id, title FROM setpoint_views WHERE id = ?",
+        )
+        .bind(view_id)
+        .fetch_optional(&self.config_pool)
+        .await?)
+    }
+
+    pub async fn get_setpoint_items_for_view(
+        &self,
+        view_id: i64,
+    ) -> Result<Vec<SetpointItemConfig>> {
+        Ok(sqlx::query_as::<_, SetpointItemConfig>(
+            "SELECT id, view_id, description, actual_tag_id, setpoint_tag_id, min_val, max_val, sort_order
+             FROM setpoint_items
+             WHERE view_id = ?
+             ORDER BY sort_order ASC, id ASC",
+        )
+        .bind(view_id)
+        .fetch_all(&self.config_pool)
+        .await?)
+    }
+
+    pub async fn get_setpoint_item_by_id(
+        &self,
+        item_id: i64,
+    ) -> Result<Option<SetpointItemConfig>> {
+        Ok(sqlx::query_as::<_, SetpointItemConfig>(
+            "SELECT id, view_id, description, actual_tag_id, setpoint_tag_id, min_val, max_val, sort_order
+             FROM setpoint_items
+             WHERE id = ?",
+        )
+        .bind(item_id)
         .fetch_optional(&self.config_pool)
         .await?)
     }

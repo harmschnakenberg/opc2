@@ -1,5 +1,5 @@
 use super::{ApiState, CreatedIdResponse};
-use crate::db::AuthUser;
+use crate::{db::AuthUser, models::UserRole};
 use axum::{
     extract::{Path, State},
     http::StatusCode,
@@ -30,7 +30,7 @@ fn default_role() -> String {
 
 /// Prüft, ob der aktuelle Benutzer Admin-Rechte besitzt.
 fn ensure_admin(user: &AuthUser) -> Result<(), Response> {
-    if user.role != "admin" {
+    if user.parsed_role() != UserRole::Admin {
         return Err((
             StatusCode::FORBIDDEN,
             "Admin-Berechtigung für diese Aktion erforderlich.",
@@ -42,11 +42,12 @@ fn ensure_admin(user: &AuthUser) -> Result<(), Response> {
 
 /// Validiert erlaubte Rollennamen.
 fn normalize_role(role: &str) -> Result<&'static str, &'static str> {
-    match role.trim().to_ascii_lowercase().as_str() {
-        "admin" => Ok("admin"),
-        "operator" => Ok("operator"),
-        "viewer" => Ok("viewer"),
-        _ => Err("Ungültige Rolle. Erlaubt sind: 'admin', 'operator', 'viewer'."),
+    match UserRole::parse_strict(role) {
+        Some(UserRole::Admin) => Ok("admin"),
+        Some(UserRole::Operator) => Ok("operator"),
+        Some(UserRole::Basic) => Ok("basic"),
+        Some(UserRole::Viewer) => Ok("viewer"),
+        None => Err("Ungültige Rolle. Erlaubt sind: 'admin', 'operator', 'basic', 'viewer'."),
     }
 }
 

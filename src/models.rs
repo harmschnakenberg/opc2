@@ -8,6 +8,46 @@ use sqlx::{
 };
 use std::borrow::Cow;
 
+/// Benutzerrollen in aufsteigender Berechtigungsreihenfolge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UserRole {
+    Viewer = 1,
+    Basic = 2,
+    Operator = 3,
+    Admin = 4,
+}
+
+impl UserRole {
+    pub fn from_db_str(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "admin" => Self::Admin,
+            "operator" => Self::Operator,
+            "basic" => Self::Basic,
+            _ => Self::Viewer,
+        }
+    }
+
+    pub fn parse_strict(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "viewer" => Some(Self::Viewer),
+            "basic" => Some(Self::Basic),
+            "operator" => Some(Self::Operator),
+            "admin" => Some(Self::Admin),
+            _ => None,
+        }
+    }
+
+    /// Prüft, ob die Rolle den Sollwert eines Tags mit optionaler Mindestrolle schreiben darf.
+    /// Standard-Mindestrolle (wenn `None` oder leer) ist `Operator`.
+    pub fn can_write_setpoint(&self, min_write_role: Option<&str>) -> bool {
+        let required = min_write_role
+            .and_then(Self::parse_strict)
+            .unwrap_or(Self::Operator);
+        *self >= required
+    }
+}
+
 /// Konfigurationsdaten einer OPC-UA-fähigen SPS bzw. eines Endpoints.
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct PlcConfig {
@@ -20,7 +60,7 @@ pub struct PlcConfig {
     pub password: Option<String>,
     /// Optionaler Pfad zum Benutzerzertifikat (DER/PEM) für zertifikatsbasierte Anmeldung.
     pub user_cert_path: Option<String>,
-    /// Optionaler Pfad zum privaten Schlüsseleines Benutzerzertifikats.
+    /// Optionaler Pfad zum privaten Schlüssel eines Benutzerzertifikats.
     pub user_private_key_path: Option<String>,
 }
 
@@ -38,6 +78,10 @@ pub struct TagConfig {
     pub sampling_interval_ms: i64,
     /// `true`: dauerhaft in Tages-SQLite speichern; `false`: nur bei aktivem Dashboard abonnieren.
     pub log_enabled: bool,
+    /// `true`: Tag darf in der SPS beschrieben werden (`false` = readonly).
+    pub writable: bool,
+    /// Optionale strengere Mindestrolle zum Schreiben (`None` = `basic`, sonst z. B. `operator` oder `admin`).
+    pub min_write_role: Option<String>,
 }
 
 /// Knoten-Eintrag beim Browsen des OPC-UA-Adressraums.
@@ -66,6 +110,26 @@ pub struct DashboardConfig {
     pub id: i64,
     pub title: String,
     pub widgets_json: String,
+}
+
+/// Gespeicherte Sollwert-Seite (`/setpoint/:setpoint_id`).
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct SetpointViewConfig {
+    pub id: i64,
+    pub title: String,
+}
+
+/// Einzelne Sollwert-Zeile einer Setpoint-Seite.
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct SetpointItemConfig {
+    pub id: i64,
+    pub view_id: i64,
+    pub description: String,
+    pub actual_tag_id: i64,
+    pub setpoint_tag_id: i64,
+    pub min_val: f64,
+    pub max_val: f64,
+    pub sort_order: i64,
 }
 
 /// Aktueller Live-Wert eines Tags im Arbeitsspeicher.

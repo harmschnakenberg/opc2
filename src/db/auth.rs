@@ -3,6 +3,7 @@
  */
 
 use super::DatabaseManager;
+use crate::models::UserRole;
 use anyhow::{anyhow, Result};
 use argon2::{
     password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
@@ -22,6 +23,12 @@ pub struct AuthUser {
     pub id: i64,
     pub username: String,
     pub role: String,
+}
+
+impl AuthUser {
+    pub fn parsed_role(&self) -> UserRole {
+        UserRole::from_db_str(&self.role)
+    }
 }
 
 /// Öffentliche Benutzer-Information für die Benutzerverwaltung (ohne Passwort-Hash).
@@ -105,6 +112,7 @@ impl DatabaseManager {
             ));
         }
 
+        let normalized_role = role.trim().to_ascii_lowercase();
         let pw_hash = hash_password(password)?;
         let now_ms = Utc::now().timestamp_millis();
 
@@ -114,7 +122,7 @@ impl DatabaseManager {
         )
         .bind(trimmed)
         .bind(pw_hash)
-        .bind(role)
+        .bind(normalized_role)
         .bind(now_ms)
         .execute(&self.config_pool)
         .await?;
@@ -146,7 +154,7 @@ impl DatabaseManager {
         Ok(Some(AuthUser {
             id,
             username: db_username,
-            role,
+            role: role.trim().to_ascii_lowercase(),
         }))
     }
 
@@ -185,7 +193,11 @@ impl DatabaseManager {
         .bind(&token_hash)
         .bind(now_ms)
         .fetch_optional(&self.config_pool)
-        .await?;
+        .await?
+        .map(|mut u| {
+            u.role = u.role.trim().to_ascii_lowercase();
+            u
+        });
 
         if user.is_none() {
             let _ = sqlx::query("DELETE FROM sessions WHERE token_hash = ? AND expires_at_ms <= ?")

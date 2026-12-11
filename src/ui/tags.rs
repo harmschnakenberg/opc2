@@ -24,6 +24,7 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
               <th>Deadband</th>
               <th>Intervall (ms)</th>
               <th>Logging</th>
+              <th>Schreibrecht</th>
               <th>Aktionen</th>
             </tr>
           </thead>
@@ -31,7 +32,7 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
         </table>
       </section>
 
-            <section class="card">
+      <section class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:0.75rem;">
           <h2 style="margin:0;">OPC-UA Adressraum (Baumansicht)</h2>
           <div class="actions">
@@ -93,12 +94,26 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
               <input id="tagDeadband" type="number" step="any" min="0" value="0.1" required />
             </div>
             <div>
-              <label for="tagInterval">Abtastintervall (ms, min. 10)</label>
-              <input id="tagInterval" type="number" step="1" min="10" value="1000" required />
+              <label for="tagInterval">Abtastintervall (ms, min. 500)</label>
+              <input id="tagInterval" type="number" step="1" min="500" value="randomInt(500, 2000);" required />
             </div>
-            <div style="display:flex; align-items:center; gap:0.5rem; padding-top:1.2rem;">
-              <input id="tagLogEnabled" type="checkbox" checked style="width:auto; margin:0;" />
-              <label for="tagLogEnabled" style="margin:0; color:var(--text);">In Datenbank loggen</label>
+            <div>
+              <label for="tagMinWriteRole">Mindestrolle zum Schreiben</label>
+              <select id="tagMinWriteRole">
+                <option value="basic">basic (Eingeschränkt)</option>
+                <option value="operator" selected>operator (Bediener)</option>
+                <option value="admin">admin (Verwalter)</option>
+              </select>
+            </div>
+            <div style="display:flex; flex-direction:column; justify-content:center; gap:0.5rem; padding-top:0.5rem;">
+              <label style="display:flex; align-items:center; gap:0.5rem; margin:0; color:var(--text); cursor:pointer;">
+                <input id="tagLogEnabled" type="checkbox" style="width:auto; margin:0;" />
+                <span>In Datenbank loggen</span>
+              </label>
+              <label style="display:flex; align-items:center; gap:0.5rem; margin:0; color:var(--text); cursor:pointer;">
+                <input id="tagWritable" type="checkbox" style="width:auto; margin:0;" />
+                <span>Schreibbar in SPS (Sollwert)</span>
+              </label>
             </div>
           </div>
           <button id="tagSubmitBtn" type="submit">Tag anlegen</button>
@@ -117,7 +132,7 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
       const browseTreeBox = document.getElementById("browseTreeBox");
       const browseFilterInput = document.getElementById("browseFilterInput");
       const jumpNodeInput = document.getElementById("jumpNodeInput");
-      
+
       function applyAdminRolePermissions() {
         const isAdmin = window.currentUserRole === "admin";
         if (typeof plcForm !== "undefined" && plcForm) {
@@ -130,8 +145,11 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
           btn.classList.toggle("hidden", !isAdmin);
         });
       }
-      
-      // Baum-Zustand: { node_id, display_name, browse_name, node_class, is_variable, suggested_data_type, expanded, loaded, loading, children }
+
+      function randomInt(min, max) {
+        return Math.floor(Math.random() * (max - min + 1)) + min;
+      }
+
       let rootTreeNodes = [];
 
       function resetTreeState() {
@@ -274,9 +292,13 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
         if (!nameInput.value.trim()) {
           nameInput.value = n.display_name;
         }
-        if (n.suggested_data_type) {
-          typeSelect.value = String(n.suggested_data_type).toLowerCase();
+        const normalizedType = String(n.suggested_data_type || "real").toLowerCase();
+        if (["real", "int", "bool"].includes(normalizedType)) {
+          typeSelect.value = normalizedType;
+        } else {
+          typeSelect.value = "real";
         }
+        typeSelect.dispatchEvent(new Event("change"));
         tagForm.scrollIntoView({ behavior: "smooth" });
         showStatus(`Knoten '${n.display_name}' (${n.node_id}) in das Formular übernommen.`);
       }
@@ -377,7 +399,9 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
         document.getElementById("tagUnit").value = "";
         document.getElementById("tagDeadband").value = "0.1";
         document.getElementById("tagInterval").value = "1000";
+        document.getElementById("tagMinWriteRole").value = "operator";
         document.getElementById("tagLogEnabled").checked = true;
+        document.getElementById("tagWritable").checked = false;
         tagFormTitle.textContent = "Neuen Tag anlegen";
         tagSubmitBtn.textContent = "Tag anlegen";
         cancelEditTagBtn.classList.add("hidden");
@@ -391,7 +415,9 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
         document.getElementById("tagUnit").value = tag.unit || "";
         document.getElementById("tagDeadband").value = tag.deadband;
         document.getElementById("tagInterval").value = tag.sampling_interval_ms;
+        document.getElementById("tagMinWriteRole").value = (tag.min_write_role || "operator").toLowerCase();
         document.getElementById("tagLogEnabled").checked = tag.log_enabled !== false;
+        document.getElementById("tagWritable").checked = Boolean(tag.writable);
         tagFormTitle.textContent = `Tag #${tag.id} bearbeiten`;
         tagSubmitBtn.textContent = "Änderungen speichern";
         cancelEditTagBtn.classList.remove("hidden");
@@ -401,14 +427,14 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
       async function loadPlcDropdown() {
         const resp = await apiFetch("/api/plcs");
         if (!resp.ok) {
-          showStatus("SPS-Liste konnte nicht geladen werden (" + resp.status + " " + resp.ext + ").", true);
+          showStatus("SPS-Liste konnte nicht geladen werden (" + resp.status + ").", true);
           return;
         }
         const plcs = await resp.json();
         plcSelect.innerHTML = "";
         if (plcs.length === 0) {
           plcSelect.innerHTML = `<option value="">Keine SPS vorhanden</option>`;
-          tagsBody.innerHTML = `<tr><td colspan="9" class="muted">Bitte zuerst unter „SPS-Konfiguration“ eine SPS anlegen.</td></tr>`;
+          tagsBody.innerHTML = `<tr><td colspan="10" class="muted">Bitte zuerst unter „SPS-Konfiguration“ eine SPS anlegen.</td></tr>`;
           return;
         }
 
@@ -438,12 +464,15 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
         const tags = await resp.json();
         tagsBody.innerHTML = "";
         if (tags.length === 0) {
-          tagsBody.innerHTML = `<tr><td colspan="9" class="muted">Für diese SPS sind noch keine Tags angelegt.</td></tr>`;
+          tagsBody.innerHTML = `<tr><td colspan="10" class="muted">Für diese SPS sind noch keine Tags angelegt.</td></tr>`;
           return;
         }
         for (const tag of tags) {
           const tr = document.createElement("tr");
           const logBadge = tag.log_enabled !== false ? "<code>aktiv</code>" : `<span class="muted">aus</span>`;
+          const writeBadge = tag.writable
+            ? `<code>${escapeHtml((tag.min_write_role || "operator").toLowerCase())}</code>`
+            : `<span class="muted">readonly</span>`;
           tr.innerHTML = `
             <td>${tag.id}</td>
             <td>${escapeHtml(tag.name)}</td>
@@ -453,6 +482,7 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
             <td>${tag.deadband}</td>
             <td>${tag.sampling_interval_ms}</td>
             <td>${logBadge}</td>
+            <td>${writeBadge}</td>
             <td class="actions">
               <button class="secondary small" data-edit="${tag.id}" type="button">Bearbeiten</button>
               <button class="danger" data-del="${tag.id}" type="button">Löschen</button>
@@ -488,6 +518,7 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
         }
 
         const rawUnit = document.getElementById("tagUnit").value.trim();
+        const minRoleVal = document.getElementById("tagMinWriteRole").value;
         const payload = {
           name: document.getElementById("tagName").value.trim(),
           node_id: document.getElementById("tagNodeId").value.trim(),
@@ -496,6 +527,8 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
           deadband: parseFloat(document.getElementById("tagDeadband").value),
           sampling_interval_ms: parseInt(document.getElementById("tagInterval").value, 10),
           log_enabled: document.getElementById("tagLogEnabled").checked,
+          writable: document.getElementById("tagWritable").checked,
+          min_write_role: minRoleVal === "operator" ? null : minRoleVal,
         };
 
         const tagId = editTagId.value;
@@ -539,7 +572,7 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
 
       async function onAuthenticated() {
         await loadPlcDropdown();
-        applyAdminRolePermissions()
+        applyAdminRolePermissions();
       }
     "##;
 

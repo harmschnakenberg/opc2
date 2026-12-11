@@ -10,8 +10,8 @@ use opcua_client::{
     Session,
 };
 use opcua_types::{
-    AttributeId, DataValue, MonitoredItemCreateRequest, MonitoringMode, MonitoringParameters,
-    NodeId, TimestampsToReturn, Variant,
+    AttributeId, DataTypeId, DataValue, MonitoredItemCreateRequest, MonitoringMode,
+    MonitoringParameters, NodeId, ReadValueId, TimestampsToReturn, Variant,
 };
 use std::{path::PathBuf, str::FromStr, sync::Arc, time::Duration};
 use tokio::{
@@ -553,6 +553,44 @@ impl OpcUaWorker {
         }
     }
 
+    /// Mappt die OPC-UA-`DataTypeId` auf das interne `ValueKind`.
+    fn map_opcua_datatype_to_value_kind(dt_node_id: &NodeId) -> crate::models::ValueKind {
+        if dt_node_id.namespace == 0 {
+            match dt_node_id.identifier {
+                opcua_types::Identifier::Numeric(id) => {
+                    if id == DataTypeId::Boolean as u32 {
+                        return crate::models::ValueKind::Bool;
+                    }
+                    if matches!(
+                        id,
+                        x if x == DataTypeId::SByte as u32
+                            || x == DataTypeId::Byte as u32
+                            || x == DataTypeId::Int16 as u32
+                            || x == DataTypeId::UInt16 as u32
+                            || x == DataTypeId::Int32 as u32
+                            || x == DataTypeId::UInt32 as u32
+                            || x == DataTypeId::Int64 as u32
+                            || x == DataTypeId::UInt64 as u32
+                            || x == DataTypeId::Integer as u32
+                            || x == DataTypeId::UInteger as u32
+                    ) {
+                        return crate::models::ValueKind::Int;
+                    }
+                    if matches!(
+                        id,
+                        x if x == DataTypeId::Float as u32
+                            || x == DataTypeId::Double as u32
+                            || x == DataTypeId::Number as u32
+                    ) {
+                        return crate::models::ValueKind::Real;
+                    }
+                }
+                _ => {}
+            }
+        }
+        crate::models::ValueKind::Real
+    }
+
     /// Durchsucht den OPC-UA-Adressraum einer SPS ab `start_node_id` (Standard: `Objects` = `i=85`).
     pub async fn browse_nodes(
         config: &PlcConfig,
@@ -625,7 +663,30 @@ impl OpcUaWorker {
                     let is_variable = reference.node_class == NodeClass::Variable;
                     let node_class = format!("{:?}", reference.node_class);
 
-                    let suggested_data_type = crate::models::ValueKind::Real;
+                    let mut suggested_data_type = crate::models::ValueKind::Real;
+                    if is_variable {
+                        if let Ok(var_node_id) = NodeId::from_str(&child_node_id) {
+                            let read_req = ReadValueId {
+                                node_id: var_node_id.into(),
+                                attribute_id: AttributeId::DataType as u32,
+                                data_encoding: opcua_types::QualifiedName::null(),
+                                index_range: opcua_types::NumericRange::None,
+                            };
+                            if let Ok(mut vals) = session
+                                .read(&[read_req], TimestampsToReturn::Neither, 0.0)
+                                .await
+                            {
+                                if let Some(dv) = vals.pop() {
+                                    if let Some(Variant::NodeId(dt_nid)) = dv.value {
+                                        suggested_data_type =
+                                            Self::map_opcua_datatype_to_value_kind(
+                                                &dt_nid.as_ref(),
+                                            );
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     items.push(crate::models::BrowseNodeItem {
                         node_id: child_node_id,
@@ -651,5 +712,67 @@ impl OpcUaWorker {
         let _ = event_loop_handle.await;
 
         Ok(items)
+    }
+
+    /// Schreibt einen numerischen Sollwert in den OPC-UA-Knoten des angegebenen Tags.
+    pub async fn write_tag_value(plc: &PlcConfig, tag: &TagConfig, value: f64) -> Result<()> {
+        if !value.is_finite() {
+            return Err(anyhow!("Sollwert ist keine gültige Zahl."));
+        }
+
+        let node_id = NodeId::from_str(&tag.node_id)
+            .map_err(|e| anyhow!("Ungültige NodeId '{}': {e:?}", tag.node_id))?;
+
+        let variant = match tag.data_type {
+            crate::models::ValueKind::Bool => Variant::Boolean(value != 0.0),
+            crate::models::ValueKind::Int => Variant::Int32(value.round() as i32),
+            crate::models::ValueKind::Real => Variant::Double(value),
+        };
+
+        let endpoint_id = format!("write_plc_{}", plc.id);
+        let pki_dir = PathBuf::from(PKI_DIR);
+        let mut client = Self::build_client(plc, &endpoint_id, &pki_dir)?;
+
+        let (session, event_loop) = tokio::time::timeout(
+            Duration::from_secs(6),
+            client.connect_to_endpoint_id(&endpoint_id),
+        )
+        .await
+        .map_err(|_| {
+            anyhow!(
+                "Zeitüberschreitung beim Verbinden zu '{}'",
+                plc.endpoint_url
+            )
+        })?
+        .map_err(|e| anyhow!("Verbindung zu '{}' fehlgeschlagen: {e:?}", plc.endpoint_url))?;
+
+        let event_loop_handle = event_loop.spawn();
+        session.wait_for_connection().await;
+
+        let write_val = opcua_types::WriteValue {
+            node_id: node_id.into(),
+            attribute_id: AttributeId::Value as u32,
+            index_range: opcua_types::NumericRange::None,
+            value: DataValue::new_now(variant),
+        };
+
+        let status_codes = session
+            .write(&[write_val])
+            .await
+            .map_err(|e| anyhow!("OPC-UA Write fehlgeschlagen: {e:?}"))?;
+
+        event_loop_handle.abort();
+        let _ = event_loop_handle.await;
+
+        let sc = status_codes
+            .into_iter()
+            .next()
+            .ok_or_else(|| anyhow!("Leere StatusCode-Antwort beim OPC-UA Write."))?;
+
+        if sc.is_bad() {
+            return Err(anyhow!("OPC-UA Server lehnte Schreiben ab: {sc:?}"));
+        }
+
+        Ok(())
     }
 }

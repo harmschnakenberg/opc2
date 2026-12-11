@@ -6,6 +6,7 @@ pub mod dashboards;
 pub mod history;
 mod notifications;
 mod plcs;
+pub mod setpoints;
 mod tags;
 mod users;
 
@@ -13,6 +14,7 @@ use crate::db::DatabaseManager;
 use crate::notifications::NotificationStore;
 use crate::ui::charts::charts_overview_page;
 use crate::ui::dashboards::dashboards_overview_page;
+use crate::ui::setpoints::setpoints_overview_page;
 
 use axum::{
     extract::{Request, State},
@@ -114,6 +116,12 @@ pub fn create_router(state: ApiState) -> Router {
             "/api/dashboards/:dashboard_id/lease",
             post(dashboards::heartbeat_dashboard_lease).delete(dashboards::release_dashboard_lease),
         )
+        .route("/api/setpoints", get(setpoints::list_setpoints))
+        .route("/api/setpoints/:setpoint_id", get(setpoints::get_setpoint_detail))
+        .route(
+            "/api/setpoints/items/:item_id/write",
+            post(setpoints::write_setpoint_item),
+        )
         .route("/api/live-values", get(dashboards::get_live_values))
         .route("/api/notifications", get(notifications::list_notifications))
         .route(
@@ -125,7 +133,7 @@ pub fn create_router(state: ApiState) -> Router {
             auth::require_session_auth,
         ));
 
-    // Nur "admin" darf SPSen, Tags, Zertifikate und Benutzerverwaltung ändern/löschen
+    // Nur "admin" darf SPSen, Tags, Setpoint-Seiten, Zertifikate und Benutzerverwaltung ändern/löschen
     let admin_write_routes = Router::new()
         .route("/api/plcs", post(plcs::add_plc))
         .route(
@@ -136,6 +144,11 @@ pub fn create_router(state: ApiState) -> Router {
         .route(
             "/api/tags/:tag_id",
             put(tags::update_tag).delete(tags::delete_tag),
+        )
+        .route("/api/setpoints", post(setpoints::create_setpoint_view))
+        .route(
+            "/api/setpoints/:setpoint_id",
+            put(setpoints::update_setpoint_view).delete(setpoints::delete_setpoint_view),
         )
         .route("/api/certs/client", get(certs::download_client_cert))
         .route("/api/certs/server", post(certs::upload_server_cert))
@@ -154,12 +167,8 @@ pub fn create_router(state: ApiState) -> Router {
         )
         .route("/api/reload", post(manual_reload))
         .route_layer(from_fn_with_state(state.clone(), require_admin_role));
-    // .route_layer(from_fn_with_state(
-    //     state.clone(),
-    //     |state, req, next| async move { require_roles(state, &["admin"], req, next).await },
-    // ));
 
-    // "admin" und "operator" dürfen Charts und Dashboards ändern/löschen ("viewer" bekommt 403)
+    // "admin" und "operator" dürfen Charts und Dashboards ändern/löschen
     let operator_write_routes = Router::new()
         .route("/api/charts", post(charts::create_chart))
         .route(
@@ -175,12 +184,6 @@ pub fn create_router(state: ApiState) -> Router {
             state.clone(),
             require_operator_or_admin_role,
         ));
-    // .route_layer(from_fn_with_state(
-    //     state.clone(),
-    //     |state, req, next| async move {
-    //         require_roles(state, &["admin", "operator"], req, next).await
-    //     },
-    // ));
 
     let page_routes = Router::new()
         .route("/admin", get(crate::ui::admin_overview_page))
@@ -189,18 +192,21 @@ pub fn create_router(state: ApiState) -> Router {
         .route("/admin/plcs", get(crate::ui::plcs_admin_page))
         .route("/admin/tags", get(crate::ui::tags_admin_page))
         .route("/chart", get(charts_overview_page))
-        .route("/chart/", get(charts_overview_page))
         .route("/dashboard", get(dashboards_overview_page))
-        .route("/dashboard/", get(dashboards_overview_page))
+        .route("/setpoint", get(setpoints_overview_page))
         .route("/chart/:chart_id", get(crate::ui::chart_view_page))
         .route(
             "/dashboard/:dashboard_id",
             get(crate::ui::dashboard_view_page),
         )
+        .route(
+            "/setpoint/:setpoint_id",
+            get(crate::ui::setpoint_view_page),
+        )
         .route("/admin/charts", get(crate::ui::charts_admin_page))
         .route("/admin/dashboards", get(crate::ui::dashboards_admin_page))
+        .route("/admin/setpoints", get(crate::ui::setpoints_admin_page))
         .route("/favicon.svg", get(crate::ui::favicon_svg));
-
 
     Router::new()
         .route("/api/auth/login", post(auth::login))
@@ -225,30 +231,6 @@ async fn manual_reload(
     )
 }
 
-/*
-pub(crate) async fn ensure_role(
-    state: &ApiState,
-    headers: &HeaderMap,
-    allowed: &[&str],
-) -> Result<(), Response> {
-    let user = auth::resolve_current_user(state, headers).await?;
-    let role = user.role.trim().to_ascii_lowercase();
-    if allowed.iter().any(|r| *r == role) {
-        Ok(())
-    } else {
-        Err((
-            StatusCode::FORBIDDEN,
-            format!(
-                "Rolle '{}' ist für diese Aktion nicht berechtigt.",
-                user.role
-            ),
-        )
-            .into_response())
-    }
-}
-
-// */
-
 async fn require_roles(
     state: ApiState,
     allowed_roles: &'static [&'static str],
@@ -257,7 +239,8 @@ async fn require_roles(
 ) -> Response {
     match auth::resolve_current_user(&state, req.headers()).await {
         Ok(user) => {
-            if allowed_roles.iter().any(|r| *r == user.role) {
+            let role = user.role.trim().to_ascii_lowercase();
+            if allowed_roles.iter().any(|r| *r == role) {
                 req.extensions_mut().insert(user);
                 next.run(req).await
             } else {

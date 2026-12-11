@@ -3,6 +3,7 @@ pub mod charts;
 pub mod dashboards;
 mod overview;
 mod plcs;
+pub mod setpoints;
 mod tags;
 mod users;
 
@@ -13,6 +14,7 @@ pub(crate) use charts::{chart_view_page, charts_admin_page};
 pub(crate) use dashboards::{dashboard_view_page, dashboards_admin_page};
 pub(crate) use overview::admin_overview_page;
 pub(crate) use plcs::plcs_admin_page;
+pub(crate) use setpoints::{setpoint_view_page, setpoints_admin_page};
 pub(crate) use tags::tags_admin_page;
 pub(crate) use users::users_admin_page;
 
@@ -29,7 +31,9 @@ pub(crate) fn render_admin_page(
         ("/admin/plcs", "SPS-Konfiguration", "plcs"),
         ("/admin/tags", "Tags-Verwaltung", "tags"),
         ("/admin/dashboards", "Dashboards", "dashboards"),
+        ("/admin/setpoints", "Sollwerte", "setpoints"),
         ("/admin/charts", "Charts", "charts"),
+
     ];
 
     let mut nav_links = String::new();
@@ -364,7 +368,6 @@ pub(crate) fn render_admin_page(
 
     Html(html)
 }
-
 
 pub(crate) async fn favicon_svg() -> Html<String> {
     let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 39 39">
