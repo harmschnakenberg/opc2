@@ -3,7 +3,7 @@ use axum::response::Html;
 
 /// Liefert die Start-/Übersichtsseite für den Admin-Bereich (`GET /admin`).
 pub(crate) async fn admin_overview_page() -> Html<String> {
-    let main_html = r##"
+    let main_html = r##"<!-- html -->
       <div class="grid-2">
         <section class="card">
           <h2>Benutzerstatus</h2>
@@ -94,7 +94,8 @@ pub(crate) async fn admin_overview_page() -> Html<String> {
       </section>
     "##;
 
-    let page_script = r##"
+
+    let page_script = r##"//js
       const metaUsername = document.getElementById("metaUsername");
       const metaUserId = document.getElementById("metaUserId");
       const metaRole = document.getElementById("metaRole");

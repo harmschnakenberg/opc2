@@ -157,3 +157,30 @@ async fn wait_for_shutdown_signal() {
         _ = terminate => info!("SIGTERM empfangen – starte sauberes Herunterfahren."),
     }
 }
+
+/*
+ * Diese Funktion ist nur für die Syntaxhervorhebung in VSCode gedacht.
+ * Sie wird nirgendwo aufgerufen und kann ignoriert werden.
+ */ /*
+fn syntax_higligthed_extension() {
+
+    
+ let page_script = r##"//js
+        const metaUsername = document.getElementById("metaUsername");
+    "##;
+
+    let page_html = r##"<!-- html -->
+        <div class="container">
+            <h1 id="metaUsername">Hallo Welt</h1>
+        </div>
+    "##;
+
+    let page_css = r##"/* css */
+        .container {
+            background-color: #1f1f1f;
+            color: white;
+        }
+    "##;
+
+}
+*/

@@ -43,12 +43,13 @@ pub(crate) fn render_admin_page(
     }
 
     let html = format!(
-        r##"<!doctype html>
+        r##"<!-- html --><!doctype html>
 <html lang="de">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>{page_title} – OPC-UA Logger</title>
+  <title>{page_title} – Kreutzträger</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />  
   <style>
     :root {{
       --bg: #0f172a;
@@ -109,6 +110,11 @@ pub(crate) fn render_admin_page(
       border-radius: 10px;
       padding: 1.2rem;
       margin-bottom: 1.2rem;
+    }}
+     .grid-1 {{
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(370px, 1fr));
+      gap: 1.2rem;
     }}
     .grid-2 {{
       display: grid;
@@ -182,6 +188,13 @@ pub(crate) fn render_admin_page(
 </head>
 <body>
   <div class="container">
+    <svg id="kkt-logo" xmlns="http://www.w3.org/2000/svg" style="position:absolute; top:0.5rem; left:0.5rem; width:35px; background-color:white; border-radius: 1px;" viewBox="0 0 39 39">
+      <line x1="0" y1="0" x2="0" y2="39" style="stroke:darkcyan;stroke-width:3"></line>
+      <polygon points="10,2 10,17 25,2" style="fill:#00004d;"></polygon>
+      <polygon points="10,22 10,37 25,37" style="fill:#00004d;"></polygon>
+      <polygon points="20,19 37,2 37,37" style="fill:darkcyan;"></polygon>
+    </svg>
+
     <nav class="topbar">{nav_links}</nav>
     <header>
       <div>
@@ -239,7 +252,26 @@ pub(crate) fn render_admin_page(
         .replaceAll(">", "&gt;")
         .replaceAll('"', "&quot;");
     }}
-
+    
+    function http_status_text(status_code) {{
+        switch (status_code) {{
+          case 200: return "200 Anfrage war erfolgreich";
+          case 201: return "201 Ressource wurde erfolgreich erstellt";
+          case 204: return "204 Anfrage war erfolgreich, aber kein Inhalt vorhanden";
+          case 400: return "400 Ungültige Anfrage";
+          case 401: return "401 Nicht autorisiert";
+          case 403: return "403 Zugriff verweigert";
+          case 404: return "404 Ressource nicht gefunden";
+          case 409: return "409 Conflict";
+          case 429: return "429 Zu viele Anfragen (Rate-Limit)";
+          case 500: return "500 Interner Serverfehler";
+          case 502: return "502 Ungültige Antwort vom Upstream-Server";
+          case 503: return "503 Server vorübergehend überlastet oder in Wartung";
+          case 504: return "504 Gateway Timeout";
+          default: return "500 Unknown Status";
+        }}
+    }}
+      
     async function apiFetch(url, options = {{}}) {{
       const isBinary = options.body instanceof ArrayBuffer || options.body instanceof Uint8Array || options.body instanceof Blob;
       const defaultHeaders = isBinary ? {{}} : {{ "Content-Type": "application/json" }};
@@ -331,4 +363,15 @@ pub(crate) fn render_admin_page(
     );
 
     Html(html)
+}
+
+
+pub(crate) async fn favicon_svg() -> Html<String> {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 39 39">
+      <line x1="0" y1="0" x2="0" y2="39" style="stroke:darkcyan;stroke-width:3"></line>
+      <polygon points="10,2 10,17 25,2" style="fill:#00004d;"></polygon>
+      <polygon points="10,22 10,37 25,37" style="fill:#00004d;"></polygon>
+      <polygon points="20,19 37,2 37,37" style="fill:darkcyan;"></polygon>
+    </svg>"##;
+    Html(svg.to_string())
 }

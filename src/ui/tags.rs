@@ -3,7 +3,7 @@ use axum::response::Html;
 
 /// Liefert die HTML-Seite zur Verwaltung der OPC-UA-Tags inkl. Baum-Browser (`GET /admin/tags`).
 pub(crate) async fn tags_admin_page() -> Html<String> {
-    let main_html = r##"
+    let main_html = r##"<!-- html -->
       <section class="card">
         <div style="display:flex; justify-content:space-between; align-items:end; flex-wrap:wrap; gap:1rem; margin-bottom:1rem;">
           <div style="min-width:260px; flex:1; max-width:420px;">
@@ -106,7 +106,7 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
       </section>
     "##;
 
-    let page_script = r##"
+    let page_script = r##"//js
       const plcSelect = document.getElementById("plcSelect");
       const tagsBody = document.getElementById("tagsBody");
       const tagForm = document.getElementById("tagForm");
@@ -401,7 +401,7 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
       async function loadPlcDropdown() {
         const resp = await apiFetch("/api/plcs");
         if (!resp.ok) {
-          showStatus("SPS-Liste konnte nicht geladen werden (" + resp.status + ").", true);
+          showStatus("SPS-Liste konnte nicht geladen werden (" + resp.status + " " + resp.ext + ").", true);
           return;
         }
         const plcs = await resp.json();
@@ -432,7 +432,7 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
 
         const resp = await apiFetch(`/api/plcs/${plcId}/tags`);
         if (!resp.ok) {
-          showStatus("Tags konnten nicht geladen werden (" + resp.status + ").", true);
+          showStatus("Tags konnten nicht geladen werden (" + http_status_text(resp.status) + ").", true);
           return;
         }
         const tags = await resp.json();

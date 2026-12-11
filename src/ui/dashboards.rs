@@ -3,7 +3,7 @@ use axum::response::Html;
 
 /// Admin-Seite zur Parametrierung von Grid-Dashboards (`GET /admin/dashboards`).
 pub(crate) async fn dashboards_admin_page() -> Html<String> {
-    let main_html = r##"
+    let main_html = r##"<!-- html -->
       <section class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
           <h2 style="margin:0;">Gespeicherte Dashboards</h2>
@@ -162,6 +162,7 @@ pub(crate) async fn dashboards_admin_page() -> Html<String> {
 
       let draftWidgets = [];
       let dashTagNameById = {};
+      let dashTagUnitById = {};
 
       function applyAdminRolePermissions() {
           const isAdmin = window.currentUserRole === "admin";
@@ -308,13 +309,15 @@ pub(crate) async fn dashboards_admin_page() -> Html<String> {
         wLowTagSelect.innerHTML = `<option value="">-- Fester Wert / deaktiviert --</option>`;
         wHighTagSelect.innerHTML = `<option value="">-- Fester Wert / deaktiviert --</option>`;
         dashTagNameById = {};
+        dashTagUnitById = {};
 
-        for (const plc of plcs) {
+       for (const plc of plcs) {
           const tResp = await apiFetch(`/api/plcs/${plc.id}/tags`);
           if (!tResp.ok) continue;
           const tags = await tResp.json();
           for (const t of tags) {
             dashTagNameById[t.id] = t.name;
+            dashTagUnitById[t.id] = typeof t.unit === "string" ? t.unit.trim() : "";
             const label = `${t.name} (${plc.name}, ${t.data_type})`;
             for (const sel of [wTagSelect, wLowTagSelect, wHighTagSelect]) {
               const opt = document.createElement("option");
@@ -323,6 +326,11 @@ pub(crate) async fn dashboards_admin_page() -> Html<String> {
               sel.appendChild(opt);
             }
           }
+        }
+        const initialTagId = parseInt(wTagSelect.value, 10);
+        const unitInput = document.getElementById("wUnit");
+        if (Number.isFinite(initialTagId) && dashTagUnitById[initialTagId] && !unitInput.value.trim()) {
+          unitInput.value = dashTagUnitById[initialTagId];
         }
       }
 
@@ -384,6 +392,14 @@ pub(crate) async fn dashboards_admin_page() -> Html<String> {
       wLowTagSelect.addEventListener("change", syncLimitSourceFields);
       wHighTagSelect.addEventListener("change", syncLimitSourceFields);
       cancelEditWidgetBtn.addEventListener("click", resetWidgetEditor);
+      wTagSelect.addEventListener("change", () => {
+        const tagId = parseInt(wTagSelect.value, 10);
+        const unitInput = document.getElementById("wUnit");
+        if (Number.isFinite(tagId) && dashTagUnitById[tagId] && !editWidgetIndex.value) {
+          unitInput.value = dashTagUnitById[tagId];
+        }
+      });
+
 
       saveWidgetBtn.addEventListener("click", () => {
         clearStatus();
@@ -536,7 +552,7 @@ pub(crate) async fn dashboards_admin_page() -> Html<String> {
 
 /// Grid-Dashboard-Ansicht mit Gauges und Session-/Dashboard-gebundener Subscription (`GET /dashboard/:dashboard_id`).
 pub(crate) async fn dashboard_view_page() -> Html<String> {
-    Html(r##"<!doctype html>
+    Html(r##"<!-- html --><!doctype html>
 <html lang="de">
 <head>
   <meta charset="utf-8" />
@@ -648,6 +664,29 @@ pub(crate) async fn dashboard_view_page() -> Html<String> {
 
     let widgets = [];
     let latestMap = {};
+    let tagUnits = {};
+
+    function resolveWidgetUnit(w) {
+      const tagUnit = w && w.tag_id != null ? tagUnits[w.tag_id] : "";
+      if (tagUnit) return tagUnit;
+      return w && typeof w.unit === "string" ? w.unit.trim() : "";
+    }
+
+    async function loadTagUnits() {
+      const plcResp = await fetch("/api/plcs", { credentials: "same-origin" });
+      if (!plcResp.ok) return;
+      const plcs = await plcResp.json();
+      const map = {};
+      for (const plc of plcs) {
+        const tResp = await fetch(`/api/plcs/${plc.id}/tags`, { credentials: "same-origin" });
+        if (!tResp.ok) continue;
+        const tags = await tResp.json();
+        for (const t of tags) {
+          map[t.id] = typeof t.unit === "string" ? t.unit.trim() : "";
+        }
+      }
+      tagUnits = map;
+    }
 
     function valueToRatio(v, min, max) {
       const span = Math.max(0.0001, max - min);
@@ -702,6 +741,10 @@ pub(crate) async fn dashboard_view_page() -> Html<String> {
         (high !== null && numVal > high);
 
       const needleColor = isAlarm ? "#f87171" : "#38bdf8";
+      const valText = Number.isInteger(Number(numVal))
+        ? Number(numVal).toFixed(0)
+        : Number(numVal).toFixed(2);
+      const labelWithUnit = unit ? `${valText} ${unit}` : valText;
 
       return `
         <svg viewBox="0 0 200 128" width="220" height="140">
@@ -710,7 +753,7 @@ pub(crate) async fn dashboard_view_page() -> Html<String> {
           ${highAlarmArc ? `<path d="${highAlarmArc}" fill="none" stroke="#ef4444" stroke-width="12" stroke-linecap="butt"/>` : ""}
           <line x1="${cx}" y1="${cy}" x2="${needle.x.toFixed(1)}" y2="${needle.y.toFixed(1)}" stroke="${needleColor}" stroke-width="4" stroke-linecap="round"/>
           <circle cx="${cx}" cy="${cy}" r="6" fill="#f1f5f9"/>
-          <text x="${cx}" y="122" text-anchor="middle" fill="${needleColor}" font-family="monospace" font-size="13" font-weight="700">${(Number.isInteger(Number(numVal)) ? Number(numVal).toFixed(0) : Number(numVal).toFixed(2)) } ${unit || ""}</text>
+          <text x="${cx}" y="122" text-anchor="middle" fill="${needleColor}" font-family="monospace" font-size="13" font-weight="700">${escapeHtml(labelWithUnit)}</text>
         </svg>
       `;
     }
@@ -728,24 +771,15 @@ pub(crate) async fn dashboard_view_page() -> Html<String> {
       for (const w of widgets) {
         const entry = latestMap[w.tag_id];
         const val = entry ? entry.value : 0;
+        const unit = resolveWidgetUnit(w);
         const effectiveLow = resolveLimitValue(w.low, w.low_tag_id);
         const effectiveHigh = resolveLimitValue(w.high, w.high_tag_id);
         const card = document.createElement("div");
         card.className = "widget-card";
-        // const bodyHtml = w.type === "gauge"
-        //   ? gaugeSvg(val, w.min ?? 0, w.max ?? 100, w.unit || "", effectiveLow, effectiveHigh)
-        //   : w.type === "indicator"
-        //     ? `<div class="lamp-wrap">
-        //         <div class="lamp-circle ${isTruthyBoolValue(entry) ? 'an-ok' : 'an-alarm'}"></div>
-        //         <div class="lamp-state-text">${isTruthyBoolValue(entry) ? (w.true_label || "TRUE") : (w.false_label || "FALSE")}</div>
-        //       </div>`
-        //     : `<div class="widget-val">${entry ? (Number.isInteger(Number(val)) ? Number(val).toFixed(0) : Number(val).toFixed(2)) : "-"} ${w.unit || ""}</div>`;
-        
-        
-        
+
         let bodyHtml;
         if (w.type === "gauge") {
-          bodyHtml = gaugeSvg(val, w.min ?? 0, w.max ?? 100, w.unit || "", effectiveLow, effectiveHigh);
+          bodyHtml = gaugeSvg(val, w.min ?? 0, w.max ?? 100, unit, effectiveLow, effectiveHigh);
         } else if (w.type === "indicator") {
           const rawBool = isTruthyBoolValue(entry);
           const active = w.invert_bool ? !rawBool : rawBool;
@@ -759,28 +793,30 @@ pub(crate) async fn dashboard_view_page() -> Html<String> {
           bodyHtml = `
             <div class="lamp-wrap">
               <div class="lamp-circle ${lampCls}"></div>
-              <div class="lamp-state-text" style="color:${color};">${escapeHtml(stateLabel)} ${escapeHtml(w.unit || "")}</div>
+              <div class="lamp-state-text" style="color:${color};">${escapeHtml(stateLabel)}${unit ? ` · ${escapeHtml(unit)}` : ""}</div>
             </div>
           `;
         } else {
-          bodyHtml = `<div class="widget-val">${entry ? valueToFixedOrInteger(Number(val), 2) : "-"} ${w.unit || ""}</div>`;
+          const formattedVal = entry ? valueToFixedOrInteger(Number(val), 2) : "-";
+          bodyHtml = `<div class="widget-val">${escapeHtml(formattedVal)}${unit ? ` ${escapeHtml(unit)}` : ""}</div>`;
         }
-        
-        
+
+        const timePart = entry ? " · " + new Date(entry.timestamp_ms).toLocaleTimeString() : "";
+        const unitPart = unit ? ` · ${escapeHtml(unit)}` : "";
+
         card.innerHTML = `
           <div class="widget-title">${escapeHtml(w.title || ("Tag #" + w.tag_id))}</div>
           ${bodyHtml}
-          <div class="muted">Tag #${w.tag_id}${entry ? " · " + new Date(entry.timestamp_ms).toLocaleTimeString() : ""}</div>
+          <div class="muted">Tag #${w.tag_id}${unitPart}${timePart}</div>
         `;
         gridBoard.appendChild(card);
       }
     }
 
-  function valueToFixedOrInteger(value, decimals) {
+    function valueToFixedOrInteger(value, decimals) {
       if (Number.isInteger(value)) return value.toFixed(0);
       return value.toFixed(decimals);
     }
-
 
     function escapeHtml(str) {
       return String(str ?? "")
@@ -845,6 +881,7 @@ pub(crate) async fn dashboard_view_page() -> Html<String> {
       try { widgets = JSON.parse(cfg.widgets_json) || []; } catch (_) { widgets = []; }
       document.getElementById("dashSub").textContent = `Dashboard #${cfg.id} · Lease ${leaseId}`;
 
+      await loadTagUnits();
       await sendHeartbeat();
       await pollLiveValues();
       setInterval(sendHeartbeat, 8000);

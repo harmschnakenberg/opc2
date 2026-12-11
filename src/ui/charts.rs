@@ -3,7 +3,7 @@ use axum::response::Html;
 
 /// Liefert die Admin-Seite zur Parametrierung von Charts (`GET /admin/charts`).
 pub(crate) async fn charts_admin_page() -> Html<String> {
-    let main_html = r##"
+    let main_html = r##"<!-- html -->
       <section class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
           <h2 style="margin:0;">Gespeicherte Charts</h2>
@@ -53,7 +53,7 @@ pub(crate) async fn charts_admin_page() -> Html<String> {
       </section>
     "##;
 
-    let page_script = r##"
+    let page_script = r##"//js
       const chartsBody = document.getElementById("chartsBody");
       const chartForm = document.getElementById("chartForm");
       const editChartId = document.getElementById("editChartId");
@@ -63,6 +63,27 @@ pub(crate) async fn charts_admin_page() -> Html<String> {
 
       let availableTags = []; // [{ id, name, data_type, plcName }]
       let tagNameById = {};
+
+      /*
+      function http_status_text(status_code) {
+        switch (status_code) {
+          case 200: return "200 Anfrage war erfolgreich.";
+          case 201: return "201 Ressource wurde erfolgreich erstellt.";
+          case 204: return "204 Anfrage war erfolgreich, aber kein Inhalt vorhanden.";
+          case 400: return "400 Ungültige Anfrage.";
+          case 401: return "401 Nicht autorisiert.";
+          case 403: return "403 Zugriff verweigert.";
+          case 404: return "404 Ressource nicht gefunden.";
+          case 409: return "409 Conflict";
+          case 429: return "429 Zu viele Anfragen (Rate-Limit).";
+          case 500: return "500 Interner Serverfehler.";
+          case 502: return "502 Ungültige Antwort vom Upstream-Server.";
+          case 503: return "503 Server vorübergehend überlastet oder in Wartung.";
+          case 504: return "504 Gateway Timeout.";
+          default: return "500 Unknown Status";
+        }
+      }
+*/
 
       function applyAdminRolePermissions() {
           const isAdmin = window.currentUserRole === "admin";
@@ -139,7 +160,11 @@ pub(crate) async fn charts_admin_page() -> Html<String> {
         );
       }
 
-   function resetChartForm() {
+    
+    
+    
+    
+      function resetChartForm() {
         chartForm.reset();
         editChartId.value = "";
         document.getElementById("chartDefaultHours").value = "8";
@@ -162,7 +187,7 @@ pub(crate) async fn charts_admin_page() -> Html<String> {
       async function loadCharts() {
         const resp = await apiFetch("/api/charts");
         if (!resp.ok) {
-          showStatus("Charts konnten nicht geladen werden (" + resp.status + ").", true);
+          showStatus("Charts konnten nicht geladen werden (" + http_status_text(resp.status) + ").", true);
           return;
         }
         const charts = await resp.json();
@@ -247,7 +272,8 @@ pub(crate) async fn charts_admin_page() -> Html<String> {
 
 /// Liefert die interaktive SVG-Chart-Ansicht unter `/chart/:chart_id`.
 pub(crate) async fn chart_view_page() -> Html<String> {
-    Html(r##"<!doctype html>
+    Html(r##"<!-- html -->
+    <!doctype html>
 <html lang="de">
 <head>
   <meta charset="utf-8" />
@@ -366,7 +392,7 @@ pub(crate) async fn chart_view_page() -> Html<String> {
     }
     .legend-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
       gap: 0.65rem;
       margin-top: 0.75rem;
     }
@@ -877,7 +903,8 @@ pub(crate) async fn chart_view_page() -> Html<String> {
 
 /// Übersicht und Verlinkung aller konfigurierten Charts (`GET /chart/`).
 pub(crate) async fn charts_overview_page() -> Html<String> {
-    Html(r##"<!doctype html>
+    Html(r##"<!-- html -->
+    <!doctype html>
 <html lang="de">
 <head>
   <meta charset="utf-8" />
@@ -911,7 +938,7 @@ pub(crate) async fn charts_overview_page() -> Html<String> {
     }
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
       gap: 1rem;
     }
     .card {

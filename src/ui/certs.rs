@@ -3,7 +3,7 @@ use axum::response::Html;
 
 /// Liefert die HTML-Seite zur Verwaltung der OPC-UA-Zertifikate (`GET /admin/certs`).
 pub(crate) async fn certs_admin_page() -> Html<String> {
-    let main_html = r##"
+    let main_html = r##"<!-- html -->
       <div class="grid-2">
         <section class="card">
           <h2>Eigenes Client-Zertifikat</h2>
@@ -49,8 +49,28 @@ pub(crate) async fn certs_admin_page() -> Html<String> {
       </section>
     "##;
 
-    let page_script = r##"
+    let page_script = r##"//js
       const rejectedBody = document.getElementById("rejectedBody");
+/*
+      function http_status_text(status_code) {
+        switch (status_code) {
+          case 200: return "200 Anfrage war erfolgreich";
+          case 201: return "201 Ressource wurde erfolgreich erstellt";
+          case 204: return "204 Anfrage war erfolgreich, aber kein Inhalt vorhanden";
+          case 400: return "400 Ungültige Anfrage";
+          case 401: return "401 Nicht autorisiert";
+          case 403: return "403 Zugriff verweigert";
+          case 404: return "404 Ressource nicht gefunden";
+          case 409: return "409 Conflict";
+          case 429: return "429 Zu viele Anfragen (Rate-Limit)";
+          case 500: return "500 Interner Serverfehler";
+          case 502: return "502 Ungültige Antwort vom Upstream-Server";
+          case 503: return "503 Server vorübergehend überlastet oder in Wartung";
+          case 504: return "504 Gateway Timeout";
+          default: return "500 Unknown Status";
+        }
+      }
+      */
 
       function formatDate(ms) {
         if (!ms) return "-";
@@ -60,7 +80,7 @@ pub(crate) async fn certs_admin_page() -> Html<String> {
       async function loadRejectedCerts() {
         const resp = await apiFetch("/api/certs/rejected");
         if (!resp.ok) {
-          showStatus("Abgelehnte Zertifikate konnten nicht geladen werden (" + resp.status + ").", true);
+          showStatus("Abgelehnte Zertifikate konnten nicht geladen werden (" + http_status_text(resp.status) + ").", true);
           return;
         }
         const items = await resp.json();

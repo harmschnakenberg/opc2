@@ -3,7 +3,7 @@ use axum::response::Html;
 
 /// Liefert die HTML-Weboberfläche zur Benutzerverwaltung (`GET /admin/users`).
 pub(crate) async fn users_admin_page() -> Html<String> {
-    let main_html = r##"
+    let main_html = r##"<!-- html -->
       <section class="card">
         <h2>Benutzerkonten</h2>
         <table>
@@ -51,7 +51,7 @@ pub(crate) async fn users_admin_page() -> Html<String> {
       </div>
     "##;
 
-    let page_script = r##"
+    let page_script = r##"//js
       const createUserCard = document.getElementById("createUserCard");
       const usersBody = document.getElementById("usersBody");
 
@@ -70,7 +70,7 @@ pub(crate) async fn users_admin_page() -> Html<String> {
         createUserCard.classList.remove("hidden");
         const resp = await apiFetch("/api/users");
         if (!resp.ok) {
-          showStatus("Benutzerliste konnte nicht geladen werden (" + resp.status + ").", true);
+          showStatus("Benutzerliste konnte nicht geladen werden (" +  http_status_text(resp.status) + ").", true);
           return;
         }
 

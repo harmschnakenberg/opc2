@@ -198,7 +198,9 @@ pub fn create_router(state: ApiState) -> Router {
             get(crate::ui::dashboard_view_page),
         )
         .route("/admin/charts", get(crate::ui::charts_admin_page))
-        .route("/admin/dashboards", get(crate::ui::dashboards_admin_page));
+        .route("/admin/dashboards", get(crate::ui::dashboards_admin_page))
+        .route("/favicon.svg", get(crate::ui::favicon_svg));
+
 
     Router::new()
         .route("/api/auth/login", post(auth::login))

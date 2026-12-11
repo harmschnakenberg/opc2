@@ -9,7 +9,7 @@ use axum::response::Html;
 
 /// Liefert die HTML-Seite zur Verwaltung der SPS-Verbindungen (`GET /admin/plcs`).
 pub(crate) async fn plcs_admin_page() -> Html<String> {
-    let main_html = r##"
+    let main_html = r##"<!-- html -->
       <section class="card">
         <h2>Konfigurierte SPSen</h2>
         <table>
@@ -35,7 +35,7 @@ pub(crate) async fn plcs_admin_page() -> Html<String> {
         </div>
         <form id="plcForm">
           <input id="editPlcId" type="hidden" />
-          <div class="grid-3">
+          <div class="grid-1">
             <div>
               <label for="plcName">Name</label>
               <input id="plcName" required placeholder="z. B. Linie 1 S7-1500" />
@@ -47,20 +47,20 @@ pub(crate) async fn plcs_admin_page() -> Html<String> {
             <div>
               <label for="plcPolicy">Security Policy</label>
               <select id="plcPolicy">
-                <option value="None">None</option>
-                <option value="Basic128Rsa15">Basic128Rsa15</option>
-                <option value="Basic256">Basic256</option>
-                <option value="Basic256Sha256" selected>Basic256Sha256</option>
-                <option value="Aes128Sha256RsaOaep">Aes128Sha256RsaOaep</option>
-                <option value="Aes256Sha256RsaPss">Aes256Sha256RsaPss</option>
+                <option value="None">None (Unsicher)</option>
+                <option value="Basic128Rsa15">Basic128Rsa15 (nicht empfohlen)</option>
+                <option value="Basic256">Basic256 (nicht empfohlen)</option>
+                <option value="Basic256Sha256" selected>Basic256Sha256 (normale Sicherheit)</option>
+                <option value="Aes128Sha256RsaOaep">Aes128Sha256RsaOaep (erweiterte Sicherheit)</option>
+                <option value="Aes256Sha256RsaPss">Aes256Sha256RsaPss (hohe Sicherheit)</option>
               </select>
             </div>
             <div>
               <label for="plcMode">Message Mode</label>
               <select id="plcMode">
-                <option value="None">None</option>
-                <option value="Sign">Sign</option>
-                <option value="SignAndEncrypt" selected>SignAndEncrypt</option>
+                <option value="None">None (Unsicher)</option>
+                <option value="Sign">Sign (Signatur)</option>
+                <option value="SignAndEncrypt" selected>SignAndEncrypt (Signatur und Verschlüsselung)</option>
               </select>
             </div>
             <div>
@@ -85,7 +85,7 @@ pub(crate) async fn plcs_admin_page() -> Html<String> {
       </section>
     "##;
 
-    let page_script = r##"
+    let page_script = r##"//js
       const plcsBody = document.getElementById("plcsBody");
       const plcForm = document.getElementById("plcForm");
       const editPlcId = document.getElementById("editPlcId");
