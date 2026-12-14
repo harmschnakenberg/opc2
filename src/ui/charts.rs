@@ -1,4 +1,4 @@
-use super::render_admin_page;
+use super::{render_admin_page, with_live_notification_listener};
 use axum::response::Html;
 
 /// Liefert die Admin-Seite zur Parametrierung von Charts (`GET /admin/charts`).
@@ -272,7 +272,7 @@ pub(crate) async fn charts_admin_page() -> Html<String> {
 
 /// Liefert die interaktive SVG-Chart-Ansicht unter `/chart/:chart_id`.
 pub(crate) async fn chart_view_page() -> Html<String> {
-    Html(r##"<!-- html -->
+    with_live_notification_listener(r##"<!-- html -->
     <!doctype html>
 <html lang="de">
 <head>
@@ -903,7 +903,7 @@ pub(crate) async fn chart_view_page() -> Html<String> {
 
 /// Übersicht und Verlinkung aller konfigurierten Charts (`GET /chart/`).
 pub(crate) async fn charts_overview_page() -> Html<String> {
-    Html(r##"<!-- html -->
+    with_live_notification_listener(r##"<!-- html -->
     <!doctype html>
 <html lang="de">
 <head>

@@ -1,4 +1,4 @@
-use super::render_admin_page;
+use super::{render_admin_page, with_live_notification_listener};
 use axum::response::Html;
 
 /// Admin-Seite zur Parametrierung von Grid-Dashboards (`GET /admin/dashboards`).
@@ -552,7 +552,7 @@ pub(crate) async fn dashboards_admin_page() -> Html<String> {
 
 /// Grid-Dashboard-Ansicht mit Gauges und Session-/Dashboard-gebundener Subscription (`GET /dashboard/:dashboard_id`).
 pub(crate) async fn dashboard_view_page() -> Html<String> {
-    Html(r##"<!-- html --><!doctype html>
+    with_live_notification_listener(r##"<!-- html --><!doctype html>
 <html lang="de">
 <head>
   <meta charset="utf-8" />
@@ -894,7 +894,7 @@ pub(crate) async fn dashboard_view_page() -> Html<String> {
 
 /// Übersicht und Verlinkung aller konfigurierten Dashboards (`GET /dashboard/`).
 pub(crate) async fn dashboards_overview_page() -> Html<String> {
-    Html(r##"<!doctype html>
+    with_live_notification_listener(r##"<!doctype html>
 <html lang="de">
 <head>
   <meta charset="utf-8" />

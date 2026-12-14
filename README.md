@@ -5,6 +5,15 @@ feat: initial OPC-UA logger, admin interface, SVG charts and live dashboards
 - Provide HTTPS REST API and admin UI with Argon2 authentication, session management, PLC/tag configuration, and system notifications
 - Add interactive multi-tag SVG history charts (`/chart/:id`) with time-range presets and dual-slider inspection
 - Add configurable grid dashboards (`/dashboard/:id`) with gauges and lease-based on-demand OPC-UA subscriptions for non-logged tags
+- Add configurable grid setpoint-pages with granular user-roles to set writeable values in plc
 
 notes:
 - there is no opc.https:// in Siemens TIA-Portal, only opc.tcp://
+
+todo:
+- configure tag-model to show value changes in a list
+- log value-changes to plc in database with initiator, old value and new value
+- benchmarks-test for 1000+ measurement inserts
+
+wishful thinking:
+- editable, P&ID based graphical representation (SVG) of a plant, with dynamic animations based on tag values. Zoom in, revealing value displays.

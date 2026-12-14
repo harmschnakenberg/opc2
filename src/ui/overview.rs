@@ -94,7 +94,6 @@ pub(crate) async fn admin_overview_page() -> Html<String> {
       </section>
     "##;
 
-
     let page_script = r##"//js
       const metaUsername = document.getElementById("metaUsername");
       const metaUserId = document.getElementById("metaUserId");
@@ -144,6 +143,7 @@ pub(crate) async fn admin_overview_page() -> Html<String> {
         }
 
         const notifications = await notifResp.json();
+        const notificationsCount = Array.isArray(notifications) ? notifications.length : 0;
         const recent = Array.isArray(notifications) ? notifications.slice(-10).reverse() : [];
         if (recent.length === 0) {
           notificationsBody.innerHTML = `<tr><td colspan="3" class="muted">Keine Systembenachrichtigungen vorhanden.</td></tr>`;
@@ -153,13 +153,38 @@ pub(crate) async fn admin_overview_page() -> Html<String> {
         for (const n of recent) {
           const tr = document.createElement("tr");
           const ts = n.timestamp_ms ?? n.created_at_ms ?? n.timestamp ?? null;
-          const level = n.level ?? n.severity ?? "info";
-          const msg = n.message ?? n.title ?? JSON.stringify(n);
+          let level;
+          switch (n.level ?? n.severity) {
+            case "info":
+              level = "Info";
+              break;
+            case "warning":
+              level = "Warnung";
+              break;
+            case "error":
+              level = "Fehler";
+              break;
+            default:
+              level = "Info";
+          }
+          
           tr.innerHTML = `
             <td>${escapeHtml(formatTs(ts))}</td>
             <td><code>${escapeHtml(level)}</code></td>
-            <td>${escapeHtml(msg)}</td>
           `;
+          const messageCell = document.createElement("td");
+          const messageText = document.createElement("div");
+          messageText.textContent = typeof n.message === "string" ? n.message : "";
+          messageCell.appendChild(messageText);
+
+          if (typeof n.action_hint === "string" && n.action_hint.length > 0) {
+            const actionHint = document.createElement("div");
+            actionHint.className = "muted";
+            actionHint.textContent = n.action_hint;
+            messageCell.appendChild(actionHint);
+          }
+
+          tr.appendChild(messageCell);
           notificationsBody.appendChild(tr);
         }
       }

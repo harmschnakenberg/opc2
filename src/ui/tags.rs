@@ -100,9 +100,9 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
             <div>
               <label for="tagMinWriteRole">Mindestrolle zum Schreiben</label>
               <select id="tagMinWriteRole">
-                <option value="basic">basic (Eingeschränkt)</option>
-                <option value="operator" selected>operator (Bediener)</option>
-                <option value="admin">admin (Verwalter)</option>
+                <option value="basic">Benutzer</option>
+                <option value="operator" selected>Bediener</option>
+                <option value="admin">Verwalter</option>
               </select>
             </div>
             <div style="display:flex; flex-direction:column; justify-content:center; gap:0.5rem; padding-top:0.5rem;">

@@ -30,9 +30,10 @@ pub(crate) async fn users_admin_page() -> Html<String> {
             <input id="newPassword" name="password" type="password" minlength="8" required />
             <label for="newRole">Rolle</label>
             <select id="newRole" name="role">
-              <option value="viewer">viewer</option>
-              <option value="operator">operator</option>
-              <option value="admin">admin</option>
+              <option value="viewer">Betrachter</option>
+              <option value="basic">Benutzer</option>
+              <option value="operator">Bediener</option>
+              <option value="admin">Verwalter</option>
             </select>
             <button type="submit">Benutzer erstellen</button>
           </form>

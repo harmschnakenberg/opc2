@@ -93,6 +93,7 @@ pub(super) async fn login(
     {
         Ok(Some(u)) => u,
         Ok(None) => {
+            notify_failed_login_attempt(&state, &payload.username).await;
             return (
                 StatusCode::UNAUTHORIZED,
                 "Ungültiger Benutzername oder falsches Passwort.",
@@ -167,4 +168,19 @@ pub(super) async fn require_session_auth(
 
     req.extensions_mut().insert(user);
     Ok(next.run(req).await)
+}
+
+async fn notify_failed_login_attempt(state: &ApiState, username: &str) {
+    let _ = state
+        .notifications
+        .push(
+            None,
+            None,
+            crate::notifications::NotificationKind::AuthenticationFailed,
+            crate::notifications::MessageSeverity::Warning,
+            "Fehlgeschlagener Login-Versuch",
+            format!("Benutzername: {username}"),
+            "Überprüfen Sie die Zugangsdaten oder setzen Sie das Passwort zurück.",
+        )
+        .await;
 }

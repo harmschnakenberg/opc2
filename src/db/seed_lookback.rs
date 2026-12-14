@@ -68,7 +68,7 @@ impl DatabaseManager {
             }
         });
     }
-    
+
     /// Öffnet oder erstellt den Tages-Pool ohne Seed-Schreiben (verhindert Rekursion).
     pub(crate) async fn open_daily_pool_internal(
         &self,

@@ -1,7 +1,7 @@
 use crate::{
     db::DatabaseManager,
     models::{DataPoint, PlcConfig, TagConfig, TypedValue},
-    notifications::{NotificationKind, NotificationStore},
+    notifications::{MessageSeverity, NotificationKind, NotificationStore},
 };
 use anyhow::{anyhow, Result};
 use chrono::Utc;
@@ -197,8 +197,20 @@ impl OpcUaWorker {
         let plc_name = config.name.clone();
         Some(tokio::spawn(async move {
             if let Err(err) =
-                Self::run_session_loop(config, tags, notifications, tx, cancel_token).await
+                Self::run_session_loop(config, tags, notifications.clone(), tx, cancel_token).await
             {
+                notifications
+                    .push(
+                        None,
+                        Some(plc_name.clone()),
+                        NotificationKind::WorkerError,
+                        MessageSeverity::Error,
+                        format!("OPC-UA Worker für SPS '{}' beendet", plc_name),
+                        format!("Der OPC-UA Worker für SPS '{}' wurde unerwartet beendet: {err:?}", plc_name),
+                        "Prüfen Sie die SPS-Konfiguration, die Netzwerkverbindung und die Zertifikate. Lösen Sie danach einen Reload aus.",
+                    )
+                    .await;
+
                 error!(
                     "OPC-UA Worker für SPS '{}' beendet mit Fehler: {err:?}",
                     plc_name
@@ -234,6 +246,12 @@ impl OpcUaWorker {
         .any(|needle| lower.contains(needle))
     }
 
+    fn is_server_unreachable_error(err_text: &str) -> bool {
+        err_text
+            .to_ascii_lowercase()
+            .contains("could not connect to host")
+    }
+
     /// Verbindet den OPC-UA-Client, richtet die Subscription ein und überwacht den Event-Loop.
     async fn run_session_loop(
         config: PlcConfig,
@@ -258,6 +276,7 @@ impl OpcUaWorker {
                     Some(config.id),
                     Some(config.name.clone()),
                     NotificationKind::CertificateGenerated,
+                    MessageSeverity::Info,
                     "Eigenes OPC-UA-Client-Zertifikat erstellt",
                     format!(
                         "Für die Verbindung zu '{}' ({}) wurde ein eigenes Client-Zertifikat im Verzeichnis '{}' erzeugt.",
@@ -288,6 +307,7 @@ impl OpcUaWorker {
                             Some(config.id),
                             Some(config.name.clone()),
                             NotificationKind::CertificateRejected,
+                            MessageSeverity::Error,
                             format!("Zertifikatsproblem bei SPS '{}'", config.name),
                             format!(
                                 "Der Server '{}' verweigerte die Verbindung ({}). Fehlerdetails: {err_detail}",
@@ -297,6 +317,21 @@ impl OpcUaWorker {
                                 "Prüfen Sie abgelehnte oder neue Zertifikate in '{}', geben Sie das Zertifikat im Trust-Store frei und lösen Sie danach einen Reload aus.",
                                 pki_dir.display()
                             ),
+                        )
+                        .await;
+                } else if Self::is_server_unreachable_error(&err_detail) {
+                    notifications
+                        .push(
+                            Some(config.id),
+                            Some(config.name.clone()),
+                            NotificationKind::ServerUnreachable,
+                            MessageSeverity::Error,
+                            format!("OPC-UA-Server '{}' nicht erreichbar", config.name),
+                            format!(
+                                "Die Verbindung zum Server '{}' ({}) ist fehlgeschlagen: {err_detail}",
+                                config.name, config.endpoint_url
+                            ),
+                            "Prüfen Sie, ob der Server läuft und der Endpunkt sowie die Netzwerkverbindung erreichbar sind. Lösen Sie danach einen OPC-UA-Reload aus.",
                         )
                         .await;
                 }
@@ -774,5 +809,23 @@ impl OpcUaWorker {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::OpcUaWorker;
+
+    #[test]
+    fn detects_unreachable_opc_ua_server_errors_case_insensitively() {
+        assert!(OpcUaWorker::is_server_unreachable_error(
+            "Could not connect to host: refused"
+        ));
+        assert!(OpcUaWorker::is_server_unreachable_error(
+            "could not CONNECT to HOST"
+        ));
+        assert!(!OpcUaWorker::is_server_unreachable_error(
+            "BadCertificate: trust check failed"
+        ));
     }
 }

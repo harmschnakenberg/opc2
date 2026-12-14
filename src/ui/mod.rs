@@ -33,7 +33,6 @@ pub(crate) fn render_admin_page(
         ("/admin/dashboards", "Dashboards", "dashboards"),
         ("/admin/setpoints", "Sollwerte", "setpoints"),
         ("/admin/charts", "Charts", "charts"),
-
     ];
 
     let mut nav_links = String::new();
@@ -186,13 +185,30 @@ pub(crate) fn render_admin_page(
     }}
     .status.ok {{ display: block; background: rgba(34, 197, 94, 0.15); border: 1px solid var(--ok); color: #86efac; }}
     .status.err {{ display: block; background: rgba(239, 68, 68, 0.15); border: 1px solid var(--danger); color: #fca5a5; }}
+    .notification-toast {{
+      display: none;
+      position: fixed;
+      top: 1rem;
+      right: 1rem;
+      z-index: 1100;
+      width: min(420px, calc(100vw - 2rem));
+      padding: 1rem;
+      border: 1px solid var(--danger);
+      border-radius: 8px;
+      background: var(--panel);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      color: #fca5a5;
+    }}
+    .notification-toast.visible {{ display: block; }}
+    .notification-toast-header {{ display: flex; justify-content: space-between; gap: 1rem; }}
+    .notification-toast button {{ padding: 0 0.4rem; }}
     .hidden {{ display: none; }}
     .muted {{ color: var(--muted); font-size: 0.88rem; }}
   </style>
 </head>
 <body>
   <div class="container">
-    <svg id="kkt-logo" xmlns="http://www.w3.org/2000/svg" style="position:absolute; top:0.5rem; left:0.5rem; width:35px; background-color:white; border-radius: 1px;" viewBox="0 0 39 39">
+    <svg id="kkt-logo" xmlns="http://www.w3.org/2000/svg" style="position:absolute; top:0.5rem; left:0.5rem; width:35px; background-color:white; border-radius: 1px; z-index: 1000;" viewBox="0 0 39 39">
       <line x1="0" y1="0" x2="0" y2="39" style="stroke:darkcyan;stroke-width:3"></line>
       <polygon points="10,2 10,17 25,2" style="fill:#00004d;"></polygon>
       <polygon points="10,22 10,37 25,37" style="fill:#00004d;"></polygon>
@@ -212,6 +228,13 @@ pub(crate) fn render_admin_page(
     </header>
 
     <div id="statusBox" class="status"></div>
+    <aside id="notificationToast" class="notification-toast" role="alert" aria-live="assertive">
+      <div class="notification-toast-header">
+        <strong id="notificationToastMessage"></strong>
+        <button id="dismissNotificationToast" class="secondary small" type="button" aria-label="Benachrichtigung schließen">×</button>
+      </div>
+      <div id="notificationToastActionHint"></div>
+    </aside>
 
     <section id="loginCard" class="card" style="max-width: 420px;">
       <h2>Anmeldung</h2>
@@ -236,8 +259,35 @@ pub(crate) fn render_admin_page(
     const logoutBtn = document.getElementById("logoutBtn");
     const reloadWorkerBtn = document.getElementById("reloadWorkerBtn");
     const sessionInfo = document.getElementById("sessionInfo");
+    const notificationToast = document.getElementById("notificationToast");
+    const notificationToastMessage = document.getElementById("notificationToastMessage");
+    const notificationToastActionHint = document.getElementById("notificationToastActionHint");
+    let notificationStream = null;
     let currentUser = null;
     window.currentUserRole = "viewer";
+
+    function showSystemNotification(notification) {{
+      if (notification.kind !== "server_unreachable") return;
+      notificationToastMessage.textContent = typeof notification.message === "string" ? notification.message : "";
+      notificationToastActionHint.textContent = typeof notification.action_hint === "string" ? notification.action_hint : "";
+      notificationToast.classList.add("visible");
+    }}
+
+    function connectNotificationStream() {{
+      if (notificationStream) return;
+      notificationStream = new EventSource("/api/notifications/stream");
+      notificationStream.addEventListener("notification", (event) => {{
+        try {{
+          showSystemNotification(JSON.parse(event.data));
+        }} catch (error) {{
+          console.error("Systembenachrichtigung konnte nicht verarbeitet werden:", error);
+        }}
+      }});
+    }}
+
+    document.getElementById("dismissNotificationToast").addEventListener("click", () => {{
+      notificationToast.classList.remove("visible");
+    }});
 
     function showStatus(msg, isError = false) {{
       statusBox.textContent = msg;
@@ -308,6 +358,7 @@ pub(crate) fn render_admin_page(
         logoutBtn.classList.remove("hidden");
         reloadWorkerBtn.classList.toggle("hidden", window.currentUserRole !== "admin");
         sessionInfo.textContent = `Angemeldet als ${{currentUser.username}} (${{currentUser.role}})`;
+        connectNotificationStream();
         if (typeof onAuthenticated === "function") {{
           await onAuthenticated();
         }}
@@ -319,6 +370,10 @@ pub(crate) fn render_admin_page(
         logoutBtn.classList.add("hidden");
         reloadWorkerBtn.classList.add("hidden");
         sessionInfo.textContent = "Nicht angemeldet";
+        if (notificationStream) {{
+          notificationStream.close();
+          notificationStream = null;
+        }}
       }}
     }}
 
@@ -366,6 +421,70 @@ pub(crate) fn render_admin_page(
 </html>"##
     );
 
+    Html(html)
+}
+
+pub(crate) fn with_live_notification_listener(mut html: String) -> Html<String> {
+    let listener = r##"
+  <style>
+    .notification-toast {
+      display: none;
+      position: fixed;
+      top: 1rem;
+      right: 1rem;
+      z-index: 1100;
+      width: min(420px, calc(100vw - 2rem));
+      padding: 1rem;
+      border: 1px solid #ef4444;
+      border-radius: 8px;
+      background: #1e293b;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      color: #fca5a5;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    .notification-toast.visible { display: block; }
+    .notification-toast-header { display: flex; justify-content: space-between; gap: 1rem; }
+  </style>
+  <script>
+    (async () => {
+      const authResponse = await fetch("/api/auth/me", { credentials: "same-origin" });
+      if (!authResponse.ok) return;
+
+      const toast = document.createElement("aside");
+      toast.className = "notification-toast";
+      toast.setAttribute("role", "alert");
+      toast.setAttribute("aria-live", "assertive");
+      toast.innerHTML = `
+        <div class="notification-toast-header">
+          <strong></strong>
+          <button type="button" aria-label="Benachrichtigung schließen">×</button>
+        </div>
+        <div></div>
+      `;
+      const message = toast.querySelector("strong");
+      const actionHint = toast.querySelector("div:last-child");
+      toast.querySelector("button").addEventListener("click", () => toast.classList.remove("visible"));
+      document.body.appendChild(toast);
+
+      const stream = new EventSource("/api/notifications/stream");
+      stream.addEventListener("notification", (event) => {
+        try {
+          const notification = JSON.parse(event.data);
+          if (notification.kind !== "server_unreachable") return;
+          message.textContent = typeof notification.message === "string" ? notification.message : "";
+          actionHint.textContent = typeof notification.action_hint === "string" ? notification.action_hint : "";
+          toast.classList.add("visible");
+        } catch (error) {
+          console.error("Systembenachrichtigung konnte nicht verarbeitet werden:", error);
+        }
+      });
+    })().catch((error) => console.error("Benachrichtigungskanal konnte nicht gestartet werden:", error));
+  </script>
+"##;
+    let body_close = html
+        .rfind("</body>")
+        .expect("UI page template must contain a closing body tag");
+    html.insert_str(body_close, listener);
     Html(html)
 }
 

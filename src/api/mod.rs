@@ -117,7 +117,10 @@ pub fn create_router(state: ApiState) -> Router {
             post(dashboards::heartbeat_dashboard_lease).delete(dashboards::release_dashboard_lease),
         )
         .route("/api/setpoints", get(setpoints::list_setpoints))
-        .route("/api/setpoints/:setpoint_id", get(setpoints::get_setpoint_detail))
+        .route(
+            "/api/setpoints/:setpoint_id",
+            get(setpoints::get_setpoint_detail),
+        )
         .route(
             "/api/setpoints/items/:item_id/write",
             post(setpoints::write_setpoint_item),
@@ -199,10 +202,7 @@ pub fn create_router(state: ApiState) -> Router {
             "/dashboard/:dashboard_id",
             get(crate::ui::dashboard_view_page),
         )
-        .route(
-            "/setpoint/:setpoint_id",
-            get(crate::ui::setpoint_view_page),
-        )
+        .route("/setpoint/:setpoint_id", get(crate::ui::setpoint_view_page))
         .route("/admin/charts", get(crate::ui::charts_admin_page))
         .route("/admin/dashboards", get(crate::ui::dashboards_admin_page))
         .route("/admin/setpoints", get(crate::ui::setpoints_admin_page))

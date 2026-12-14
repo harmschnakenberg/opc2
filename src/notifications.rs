@@ -11,6 +11,20 @@ pub enum NotificationKind {
     CertificateGenerated,
     /// Der Server hat die Verbindung wegen eines Zertifikatsproblems verweigert.
     CertificateRejected,
+    /// Der OPC-UA-Server ist nicht erreichbar.
+    ServerUnreachable,
+    /// Der Login eines BEneutzers ist fehlgeschlagen (z. B. falsches Passwort).
+    AuthenticationFailed,
+    /// Ein Worker ist unerwartet abgestürzt.
+    WorkerError,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageSeverity {
+    Info,
+    Warning,
+    Error,
 }
 
 /// Strukturierte Meldung für den Benutzer (z. B. zum Zertifikataustausch).
@@ -26,6 +40,8 @@ pub struct SystemNotification {
     pub plc_name: Option<String>,
     /// Art der Meldung.
     pub kind: NotificationKind,
+    /// Schweregrad der Meldung.
+    pub severity: MessageSeverity,
     /// Kurzfassung für Push-Benachrichtigungen.
     pub title: String,
     /// Detaillierte Beschreibung inklusive Hilfestellung zum Zertifikataustausch.
@@ -60,6 +76,7 @@ impl NotificationStore {
         plc_id: Option<i64>,
         plc_name: Option<String>,
         kind: NotificationKind,
+        severity: MessageSeverity,
         title: impl Into<String>,
         message: impl Into<String>,
         action_hint: impl Into<String>,
@@ -70,6 +87,7 @@ impl NotificationStore {
             plc_id,
             plc_name,
             kind,
+            severity,
             title: title.into(),
             message: message.into(),
             action_hint: action_hint.into(),
