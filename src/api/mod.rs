@@ -4,11 +4,14 @@ pub mod certs;
 pub mod charts;
 pub mod dashboards;
 pub mod history;
+mod logs;
 mod notifications;
 mod plcs;
 pub mod setpoints;
 mod tags;
 mod users;
+
+//use crate::api::logs::get_event_logs;
 
 use crate::db::DatabaseManager;
 use crate::notifications::NotificationStore;
@@ -131,6 +134,10 @@ pub fn create_router(state: ApiState) -> Router {
             "/api/notifications/stream",
             get(notifications::stream_notifications),
         )
+        //.route("/api/logs/alarms/active", get(logs::get_active_alarms))
+        //.route("/api/logs/alarms/history", get(logs::get_alarm_history))
+        //.route("/api/logs/alarms/ack", post(logs::acknowledge_alarms))
+        //.route("/api/logs/setpoints", get(logs::get_setpoint_change_logs))
         .route_layer(from_fn_with_state(
             state.clone(),
             auth::require_session_auth,
@@ -206,10 +213,16 @@ pub fn create_router(state: ApiState) -> Router {
         .route("/admin/charts", get(crate::ui::charts_admin_page))
         .route("/admin/dashboards", get(crate::ui::dashboards_admin_page))
         .route("/admin/setpoints", get(crate::ui::setpoints_admin_page))
-        .route("/favicon.svg", get(crate::ui::favicon_svg));
+        .route("/favicon.svg", get(crate::ui::favicon_svg))
+        .route("/api/logs/alarms/active", get(logs::get_active_alarms))
+        .route("/api/logs/alarms/history", get(logs::get_alarm_history))
+        .route("/api/logs/alarms/ack", post(logs::acknowledge_alarms))
+        .route("/api/logs/events", get(logs::get_event_logs))
+        .route("/api/logs/setpoints", get(logs::get_setpoint_change_logs));
 
     Router::new()
         .route("/api/auth/login", post(auth::login))
+        .route("/logs", get(crate::ui::logs_page))
         .merge(read_routes)
         .merge(admin_write_routes)
         .merge(operator_write_routes)

@@ -13,10 +13,12 @@ pub enum NotificationKind {
     CertificateRejected,
     /// Der OPC-UA-Server ist nicht erreichbar.
     ServerUnreachable,
-    /// Der Login eines BEneutzers ist fehlgeschlagen (z. B. falsches Passwort).
+    /// Der Login eines Benutzers ist fehlgeschlagen (z. B. falsches Passwort).
     AuthenticationFailed,
     /// Ein Worker ist unerwartet abgestürzt.
     WorkerError,
+    /// Ein konfigurierter Alarm (Priorität 1 oder 2) ist von `false` auf `true` gewechselt.
+    AlarmTriggered,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

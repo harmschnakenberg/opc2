@@ -5,8 +5,11 @@ mod seed_lookback;
 mod snapshot;
 
 use crate::models::{
-    LiveTagValue, PlcConfig, SetpointItemConfig, SetpointViewConfig, TagConfig, ValueKind,
+    LiveTagValue, LogCategory, PlcConfig, SetpointItemConfig, SetpointViewConfig, TagConfig,
+    ValueKind,
 };
+
+use crate::db::batch_writer::PendingUiSetpointWrite;
 use anyhow::Result;
 pub use auth::{AuthUser, SESSION_TTL_MS};
 use chrono::NaiveDate;
@@ -41,6 +44,8 @@ pub struct DatabaseManager {
     pub(super) tag_states: RwLock<HashMap<i64, TagFilterState>>,
     pub(super) live_values: RwLock<HashMap<i64, LiveTagValue>>,
     pub(super) dashboard_leases: RwLock<HashMap<String, DashboardLease>>,
+    pub(super) alarm_armed_states: RwLock<HashMap<i64, bool>>,
+    pub(super) pending_ui_writes: RwLock<HashMap<i64, PendingUiSetpointWrite>>,
 }
 
 impl DatabaseManager {
@@ -57,6 +62,8 @@ impl DatabaseManager {
             tag_states: RwLock::new(HashMap::new()),
             live_values: RwLock::new(HashMap::new()),
             dashboard_leases: RwLock::new(HashMap::new()),
+            alarm_armed_states: RwLock::new(HashMap::new()),
+            pending_ui_writes: RwLock::new(HashMap::new()),
         });
 
         manager.init_config_schema().await?;
@@ -105,6 +112,41 @@ impl DatabaseManager {
         Ok(SqlitePool::connect_with(options).await?)
     }
 
+    /// Erstellt die Protokoll-Tabellen in einer Tagesdatenbank (`data_YYYY-MM-DD.sqlite`).
+    pub(super) async fn ensure_daily_log_schema(&self, pool: &SqlitePool) -> Result<()> {
+        sqlx::query(
+            "CREATE TABLE IF NOT EXISTS alarm_event_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp_ms INTEGER NOT NULL,
+                tag_id INTEGER NOT NULL,
+                tag_name TEXT NOT NULL,
+                category TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                username TEXT,
+                message TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_alarm_event_ts ON alarm_event_logs(timestamp_ms);
+            CREATE INDEX IF NOT EXISTS idx_alarm_event_tag ON alarm_event_logs(tag_id, timestamp_ms);
+
+            CREATE TABLE IF NOT EXISTS setpoint_change_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp_ms INTEGER NOT NULL,
+                tag_id INTEGER NOT NULL,
+                tag_name TEXT NOT NULL,
+                old_value REAL,
+                new_value REAL NOT NULL,
+                unit TEXT,
+                username TEXT,
+                source TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_sp_change_ts ON setpoint_change_logs(timestamp_ms);
+            ",
+        )
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+
     /// Erstellt die Tabellen und führt Schema-Migrationen für bestehende Datenbanken aus.
     async fn init_config_schema(&self) -> Result<()> {
         sqlx::query(
@@ -132,6 +174,7 @@ impl DatabaseManager {
                 log_enabled INTEGER NOT NULL DEFAULT 0,
                 writable INTEGER NOT NULL DEFAULT 0,
                 min_write_role TEXT,
+                log_category TEXT NOT NULL DEFAULT 'none',
                 FOREIGN KEY(plc_id) REFERENCES plcs(id) ON DELETE CASCADE
             );
 
@@ -202,6 +245,10 @@ impl DatabaseManager {
         let _ = sqlx::query("ALTER TABLE tags ADD COLUMN min_write_role TEXT;")
             .execute(&self.config_pool)
             .await;
+        let _ =
+            sqlx::query("ALTER TABLE tags ADD COLUMN log_category TEXT NOT NULL DEFAULT 'none';")
+                .execute(&self.config_pool)
+                .await;
 
         Ok(())
     }
@@ -379,14 +426,20 @@ impl DatabaseManager {
         .await?)
     }
 
-    /// Liefert alle Tags einer SPS inklusive optionaler ungeloggter Tags mit aktiver Dashboard-Lease.
+    /// Liefert alle Tags einer SPS, die geloggt werden, eine Protokoll-Kategorie (`alarm_*`/`event`)
+    /// haben, schreibbar sind oder über eine aktive Dashboard-Lease abonniert sind.
     pub async fn get_subscribable_tags_for_plc(&self, plc_id: i64) -> Result<Vec<TagConfig>> {
         let all_plc_tags = self.get_tags_for_plc(plc_id).await?;
         let active_on_demand = self.active_on_demand_tag_ids().await;
 
         Ok(all_plc_tags
             .into_iter()
-            .filter(|t| t.log_enabled || active_on_demand.contains(&t.id))
+            .filter(|t| {
+                t.log_enabled
+                    || t.log_category != LogCategory::None
+                    || t.writable
+                    || active_on_demand.contains(&t.id)
+            })
             .collect())
     }
 

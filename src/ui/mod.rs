@@ -1,6 +1,7 @@
 mod certs;
 pub mod charts;
 pub mod dashboards;
+mod logs;
 mod overview;
 mod plcs;
 pub mod setpoints;
@@ -12,6 +13,7 @@ use axum::response::Html;
 pub(crate) use certs::certs_admin_page;
 pub(crate) use charts::{chart_view_page, charts_admin_page};
 pub(crate) use dashboards::{dashboard_view_page, dashboards_admin_page};
+pub(crate) use logs::logs_page;
 pub(crate) use overview::admin_overview_page;
 pub(crate) use plcs::plcs_admin_page;
 pub(crate) use setpoints::{setpoint_view_page, setpoints_admin_page};
@@ -33,6 +35,7 @@ pub(crate) fn render_admin_page(
         ("/admin/dashboards", "Dashboards", "dashboards"),
         ("/admin/setpoints", "Sollwerte", "setpoints"),
         ("/admin/charts", "Charts", "charts"),
+        ("/logs", "Protokoll / Alarme", "logs"),
     ];
 
     let mut nav_links = String::new();
@@ -204,6 +207,7 @@ pub(crate) fn render_admin_page(
     .notification-toast button {{ padding: 0 0.4rem; }}
     .hidden {{ display: none; }}
     .muted {{ color: var(--muted); font-size: 0.88rem; }}
+    nav.topbar a.alarm-active {{ background: #dc2626 !important; color: #ffffff !important; }}
   </style>
 </head>
 <body>
@@ -267,10 +271,19 @@ pub(crate) fn render_admin_page(
     window.currentUserRole = "viewer";
 
     function showSystemNotification(notification) {{
-      if (notification.kind !== "server_unreachable") return;
-      notificationToastMessage.textContent = typeof notification.message === "string" ? notification.message : "";
+      const isServerUnreachable = notification.kind === "server_unreachable";
+      const isAlarmTriggered = notification.kind === "alarm_triggered";
+      if (!isServerUnreachable && !isAlarmTriggered) return;
+
+      const titlePrefix = notification.title ? `${{notification.title}}: ` : "";
+      const msgText = typeof notification.message === "string" ? notification.message : "";
+      notificationToastMessage.textContent = `${{titlePrefix}}${{msgText}}`.trim();
       notificationToastActionHint.textContent = typeof notification.action_hint === "string" ? notification.action_hint : "";
       notificationToast.classList.add("visible");
+
+      if (isAlarmTriggered && typeof refreshAlarmNavIndicator === "function") {{
+        refreshAlarmNavIndicator();
+      }}
     }}
 
     function connectNotificationStream() {{
@@ -359,6 +372,7 @@ pub(crate) fn render_admin_page(
         reloadWorkerBtn.classList.toggle("hidden", window.currentUserRole !== "admin");
         sessionInfo.textContent = `Angemeldet als ${{currentUser.username}} (${{currentUser.role}})`;
         connectNotificationStream();
+        await refreshAlarmNavIndicator();
         if (typeof onAuthenticated === "function") {{
           await onAuthenticated();
         }}
@@ -376,6 +390,31 @@ pub(crate) fn render_admin_page(
         }}
       }}
     }}
+
+    async function refreshAlarmNavIndicator() {{
+      const navLink = document.querySelector('nav.topbar a[href="/logs"]');
+      if (!navLink) return;
+      try {{
+        const resp = await apiFetch("/api/logs/alarms/active");
+        if (!resp.ok) {{
+          navLink.classList.remove("alarm-active");
+          return;
+        }}
+        const list = await resp.json();
+        const hasActive = Array.isArray(list) && list.length > 0;
+        navLink.classList.toggle("alarm-active", hasActive);
+      }} catch (_) {{
+        navLink.classList.remove("alarm-active");
+      }}
+    }}
+
+    setInterval(() => {{
+      if (currentUser) {{
+        refreshAlarmNavIndicator();
+      }}
+    }}, 3000);
+
+
 
     document.getElementById("loginForm").addEventListener("submit", async (e) => {{
       e.preventDefault();
@@ -470,8 +509,10 @@ pub(crate) fn with_live_notification_listener(mut html: String) -> Html<String> 
       stream.addEventListener("notification", (event) => {
         try {
           const notification = JSON.parse(event.data);
-          if (notification.kind !== "server_unreachable") return;
-          message.textContent = typeof notification.message === "string" ? notification.message : "";
+          if (notification.kind !== "server_unreachable" && notification.kind !== "alarm_triggered") return;
+          const titlePrefix = notification.title ? `${notification.title}: ` : "";
+          const msgText = typeof notification.message === "string" ? notification.message : "";
+          message.textContent = `${titlePrefix}${msgText}`.trim();
           actionHint.textContent = typeof notification.action_hint === "string" ? notification.action_hint : "";
           toast.classList.add("visible");
         } catch (error) {

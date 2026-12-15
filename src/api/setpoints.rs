@@ -472,6 +472,11 @@ pub(super) async fn write_setpoint_item(
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
 
+    state
+        .db
+        .record_pending_ui_setpoint_write(sp_tag.id, user.username.clone(), payload.value)
+        .await;
+
     if let Err(err) = OpcUaWorker::write_tag_value(&plc, &sp_tag, payload.value).await {
         return (
             StatusCode::BAD_GATEWAY,

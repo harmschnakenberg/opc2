@@ -17,3 +17,16 @@ todo:
 
 wishful thinking:
 - editable, P&ID based graphical representation (SVG) of a plant, with dynamic animations based on tag values. Zoom in, revealing value displays.
+
+----
+
+Browser/OS vertrauen lassen
+Da selbstsignierte Zertifikate nicht in den öffentlichen Trust‑Listen liegen, müssen Sie sie lokal hinzufügen:
+
+Windows: Certmgr.msc → „Vertrauensstellen“ → „Zertifizierungsstellen“ → „Vertrauenswürdige Root‑Verzeichnisse“ → Importieren.
+
+macOS: „Zertifikatsverwaltung“ → „Vertrauen“ → „Zertifikatsquellen“ → „Zertifikat hinzufügen“.
+
+Linux: certbot‑ oder OpenSSL‑Methoden, ggf. update-ca-certificates 
+
+----

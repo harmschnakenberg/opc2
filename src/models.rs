@@ -48,6 +48,72 @@ impl UserRole {
     }
 }
 
+/// Protokoll-Kategorie eines Tags (`none`, `alarm_p1`, `alarm_p2`, `event`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LogCategory {
+    None,
+    AlarmP1,
+    AlarmP2,
+    Event,
+}
+
+impl LogCategory {
+    pub fn from_db_str(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "alarm_p1" | "alarm1" | "p1" => Self::AlarmP1,
+            "alarm_p2" | "alarm2" | "p2" => Self::AlarmP2,
+            "event" => Self::Event,
+            _ => Self::None,
+        }
+    }
+
+    pub fn parse_strict(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "none" | "" => Some(Self::None),
+            "alarm_p1" => Some(Self::AlarmP1),
+            "alarm_p2" => Some(Self::AlarmP2),
+            "event" => Some(Self::Event),
+            _ => None,
+        }
+    }
+
+    pub fn as_db_str(&self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::AlarmP1 => "alarm_p1",
+            Self::AlarmP2 => "alarm_p2",
+            Self::Event => "event",
+        }
+    }
+}
+
+impl Type<sqlx::Sqlite> for LogCategory {
+    fn type_info() -> SqliteTypeInfo {
+        <String as Type<sqlx::Sqlite>>::type_info()
+    }
+
+    fn compatible(ty: &SqliteTypeInfo) -> bool {
+        <String as Type<sqlx::Sqlite>>::compatible(ty)
+    }
+}
+
+impl<'q> Encode<'q, sqlx::Sqlite> for LogCategory {
+    fn encode_by_ref(
+        &self,
+        buf: &mut Vec<SqliteArgumentValue<'q>>,
+    ) -> Result<sqlx::encode::IsNull, BoxDynError> {
+        <String as Encode<'q, sqlx::Sqlite>>::encode_by_ref(&self.as_db_str().to_string(), buf)
+    }
+}
+
+impl<'r> Decode<'r, sqlx::Sqlite> for LogCategory {
+    fn decode(value: SqliteValueRef<'r>) -> Result<Self, BoxDynError> {
+        let s: Cow<'r, str> = <Cow<'r, str> as Decode<'r, sqlx::Sqlite>>::decode(value)?;
+        Ok(Self::from_db_str(&s))
+    }
+}
+
 /// Konfigurationsdaten einer OPC-UA-fähigen SPS bzw. eines Endpoints.
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct PlcConfig {
@@ -80,8 +146,40 @@ pub struct TagConfig {
     pub log_enabled: bool,
     /// `true`: Tag darf in der SPS beschrieben werden (`false` = readonly).
     pub writable: bool,
-    /// Optionale strengere Mindestrolle zum Schreiben (`None` = `basic`, sonst z. B. `operator` oder `admin`).
+    /// Optionale strengere Mindestrolle zum Schreiben (`None` = `operator`, sonst z. B. `basic` oder `admin`).
     pub min_write_role: Option<String>,
+    /// Protokoll-Kategorie des Tags (`none`, `alarm_p1`, `alarm_p2`, `event`).
+    pub log_category: LogCategory,
+}
+
+/// Eintrag im Alarm- und Ereignisprotokoll (Tagesdatenbank).
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct AlarmEventLogEntry {
+    pub id: i64,
+    pub timestamp_ms: i64,
+    pub tag_id: i64,
+    pub tag_name: String,
+    /// `'alarm_p1'`, `'alarm_p2'` oder `'event'`
+    pub category: String,
+    /// `'came'`, `'went'`, `'ack'` oder `'event'`
+    pub event_type: String,
+    pub username: Option<String>,
+    pub message: String,
+}
+
+/// Eintrag im Sollwertänderungs-Protokoll (Tagesdatenbank).
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct SetpointChangeLogEntry {
+    pub id: i64,
+    pub timestamp_ms: i64,
+    pub tag_id: i64,
+    pub tag_name: String,
+    pub old_value: Option<f64>,
+    pub new_value: f64,
+    pub unit: Option<String>,
+    pub username: Option<String>,
+    /// `'ui'` oder `'plc'`
+    pub source: String,
 }
 
 /// Knoten-Eintrag beim Browsen des OPC-UA-Adressraums.

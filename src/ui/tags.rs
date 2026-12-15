@@ -24,6 +24,7 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
               <th>Deadband</th>
               <th>Intervall (ms)</th>
               <th>Logging</th>
+              <th>Kategorie</th>
               <th>Schreibrecht</th>
               <th>Aktionen</th>
             </tr>
@@ -94,20 +95,29 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
               <input id="tagDeadband" type="number" step="any" min="0" value="0.1" required />
             </div>
             <div>
-              <label for="tagInterval">Abtastintervall (ms, min. 500)</label>
-              <input id="tagInterval" type="number" step="1" min="500" value="randomInt(500, 2000);" required />
+              <label for="tagInterval">Abtastintervall (ms, min. 10)</label>
+              <input id="tagInterval" type="number" step="1" min="10" value="1000" required />
+            </div>
+            <div>
+              <label for="tagLogCategory">Protokoll-Kategorie</label>
+              <select id="tagLogCategory">
+                <option value="none" selected>Keine (nur Messwert)</option>
+                <option value="alarm_p1">Alarm Priorität 1 (wichtig, bool)</option>
+                <option value="alarm_p2">Alarm Priorität 2 (unwichtig, bool)</option>
+                <option value="event">Ereignis (bool)</option>
+              </select>
             </div>
             <div>
               <label for="tagMinWriteRole">Mindestrolle zum Schreiben</label>
               <select id="tagMinWriteRole">
-                <option value="basic">Benutzer</option>
-                <option value="operator" selected>Bediener</option>
-                <option value="admin">Verwalter</option>
+                <option value="basic">basic (lockerer)</option>
+                <option value="operator" selected>operator (Standard)</option>
+                <option value="admin">admin (strenger)</option>
               </select>
             </div>
             <div style="display:flex; flex-direction:column; justify-content:center; gap:0.5rem; padding-top:0.5rem;">
               <label style="display:flex; align-items:center; gap:0.5rem; margin:0; color:var(--text); cursor:pointer;">
-                <input id="tagLogEnabled" type="checkbox" style="width:auto; margin:0;" />
+                <input id="tagLogEnabled" type="checkbox" checked style="width:auto; margin:0;" />
                 <span>In Datenbank loggen</span>
               </label>
               <label style="display:flex; align-items:center; gap:0.5rem; margin:0; color:var(--text); cursor:pointer;">
@@ -132,6 +142,31 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
       const browseTreeBox = document.getElementById("browseTreeBox");
       const browseFilterInput = document.getElementById("browseFilterInput");
       const jumpNodeInput = document.getElementById("jumpNodeInput");
+      const tagDataTypeSelect = document.getElementById("tagDataType");
+      const tagLogCategorySelect = document.getElementById("tagLogCategory");
+
+      function syncCategoryAllowedWithDataType() {
+        const isBool = tagDataTypeSelect.value === "bool";
+        for (const opt of tagLogCategorySelect.options) {
+          if (opt.value !== "none") {
+            opt.disabled = !isBool;
+          }
+        }
+        if (!isBool && tagLogCategorySelect.value !== "none") {
+          tagLogCategorySelect.value = "none";
+        }
+      }
+
+      tagDataTypeSelect.addEventListener("change", syncCategoryAllowedWithDataType);
+
+      function formatCategoryLabel(cat) {
+        switch (String(cat || "none").toLowerCase()) {
+          case "alarm_p1": return "Alarm P1";
+          case "alarm_p2": return "Alarm P2";
+          case "event": return "Ereignis";
+          default: return "–";
+        }
+      }
 
       function applyAdminRolePermissions() {
         const isAdmin = window.currentUserRole === "admin";
@@ -144,10 +179,6 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
         document.querySelectorAll("button[data-edit], button[data-del]").forEach((btn) => {
           btn.classList.toggle("hidden", !isAdmin);
         });
-      }
-
-      function randomInt(min, max) {
-        return Math.floor(Math.random() * (max - min + 1)) + min;
       }
 
       let rootTreeNodes = [];
@@ -287,18 +318,15 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
       function applyTagSelectionFromNode(n) {
         const nameInput = document.getElementById("tagName");
         const nodeInput = document.getElementById("tagNodeId");
-        const typeSelect = document.getElementById("tagDataType");
         nodeInput.value = n.node_id;
         if (!nameInput.value.trim()) {
           nameInput.value = n.display_name;
         }
         const normalizedType = String(n.suggested_data_type || "real").toLowerCase();
-        if (["real", "int", "bool"].includes(normalizedType)) {
-          typeSelect.value = normalizedType;
-        } else {
-          typeSelect.value = "real";
-        }
-        typeSelect.dispatchEvent(new Event("change"));
+        tagDataTypeSelect.value = ["real", "int", "bool"].includes(normalizedType)
+          ? normalizedType
+          : "real";
+        tagDataTypeSelect.dispatchEvent(new Event("change"));
         tagForm.scrollIntoView({ behavior: "smooth" });
         showStatus(`Knoten '${n.display_name}' (${n.node_id}) in das Formular übernommen.`);
       }
@@ -399,9 +427,11 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
         document.getElementById("tagUnit").value = "";
         document.getElementById("tagDeadband").value = "0.1";
         document.getElementById("tagInterval").value = "1000";
+        tagLogCategorySelect.value = "none";
         document.getElementById("tagMinWriteRole").value = "operator";
         document.getElementById("tagLogEnabled").checked = true;
         document.getElementById("tagWritable").checked = false;
+        syncCategoryAllowedWithDataType();
         tagFormTitle.textContent = "Neuen Tag anlegen";
         tagSubmitBtn.textContent = "Tag anlegen";
         cancelEditTagBtn.classList.add("hidden");
@@ -411,13 +441,15 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
         editTagId.value = tag.id;
         document.getElementById("tagName").value = tag.name;
         document.getElementById("tagNodeId").value = tag.node_id;
-        document.getElementById("tagDataType").value = String(tag.data_type).toLowerCase();
+        tagDataTypeSelect.value = String(tag.data_type).toLowerCase();
         document.getElementById("tagUnit").value = tag.unit || "";
         document.getElementById("tagDeadband").value = tag.deadband;
         document.getElementById("tagInterval").value = tag.sampling_interval_ms;
+        tagLogCategorySelect.value = String(tag.log_category || "none").toLowerCase();
         document.getElementById("tagMinWriteRole").value = (tag.min_write_role || "operator").toLowerCase();
         document.getElementById("tagLogEnabled").checked = tag.log_enabled !== false;
         document.getElementById("tagWritable").checked = Boolean(tag.writable);
+        syncCategoryAllowedWithDataType();
         tagFormTitle.textContent = `Tag #${tag.id} bearbeiten`;
         tagSubmitBtn.textContent = "Änderungen speichern";
         cancelEditTagBtn.classList.remove("hidden");
@@ -434,7 +466,7 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
         plcSelect.innerHTML = "";
         if (plcs.length === 0) {
           plcSelect.innerHTML = `<option value="">Keine SPS vorhanden</option>`;
-          tagsBody.innerHTML = `<tr><td colspan="10" class="muted">Bitte zuerst unter „SPS-Konfiguration“ eine SPS anlegen.</td></tr>`;
+          tagsBody.innerHTML = `<tr><td colspan="11" class="muted">Bitte zuerst unter „SPS-Konfiguration“ eine SPS anlegen.</td></tr>`;
           return;
         }
 
@@ -464,12 +496,14 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
         const tags = await resp.json();
         tagsBody.innerHTML = "";
         if (tags.length === 0) {
-          tagsBody.innerHTML = `<tr><td colspan="10" class="muted">Für diese SPS sind noch keine Tags angelegt.</td></tr>`;
+          tagsBody.innerHTML = `<tr><td colspan="11" class="muted">Für diese SPS sind noch keine Tags angelegt.</td></tr>`;
           return;
         }
         for (const tag of tags) {
           const tr = document.createElement("tr");
           const logBadge = tag.log_enabled !== false ? "<code>aktiv</code>" : `<span class="muted">aus</span>`;
+          const catText = formatCategoryLabel(tag.log_category);
+          const catBadge = catText === "–" ? `<span class="muted">–</span>` : `<code>${escapeHtml(catText)}</code>`;
           const writeBadge = tag.writable
             ? `<code>${escapeHtml((tag.min_write_role || "operator").toLowerCase())}</code>`
             : `<span class="muted">readonly</span>`;
@@ -482,6 +516,7 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
             <td>${tag.deadband}</td>
             <td>${tag.sampling_interval_ms}</td>
             <td>${logBadge}</td>
+            <td>${catBadge}</td>
             <td>${writeBadge}</td>
             <td class="actions">
               <button class="secondary small" data-edit="${tag.id}" type="button">Bearbeiten</button>
@@ -522,13 +557,14 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
         const payload = {
           name: document.getElementById("tagName").value.trim(),
           node_id: document.getElementById("tagNodeId").value.trim(),
-          data_type: document.getElementById("tagDataType").value,
+          data_type: tagDataTypeSelect.value,
           unit: rawUnit.length > 0 ? rawUnit : null,
           deadband: parseFloat(document.getElementById("tagDeadband").value),
           sampling_interval_ms: parseInt(document.getElementById("tagInterval").value, 10),
           log_enabled: document.getElementById("tagLogEnabled").checked,
           writable: document.getElementById("tagWritable").checked,
           min_write_role: minRoleVal === "operator" ? null : minRoleVal,
+          log_category: tagLogCategorySelect.value,
         };
 
         const tagId = editTagId.value;
@@ -571,6 +607,7 @@ pub(crate) async fn tags_admin_page() -> Html<String> {
       cancelEditTagBtn.addEventListener("click", resetTagForm);
 
       async function onAuthenticated() {
+        syncCategoryAllowedWithDataType();
         await loadPlcDropdown();
         applyAdminRolePermissions();
       }

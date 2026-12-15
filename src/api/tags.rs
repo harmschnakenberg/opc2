@@ -1,7 +1,7 @@
 use super::{affect_result_to_response, ApiState, CreatedIdResponse};
 use crate::{
     db::DatabaseManager,
-    models::{TagConfig, UserRole, ValueKind},
+    models::{LogCategory, TagConfig, UserRole, ValueKind},
 };
 use axum::{
     extract::{Path, State},
@@ -30,8 +30,10 @@ pub struct CreateTagRequest {
     pub log_enabled: Option<bool>,
     /// Tag in der SPS beschreibbar (Default: `false`).
     pub writable: Option<bool>,
-    /// Optionale strengere Mindestrolle zum Schreiben (`None` = `basic`, sonst `operator`/`admin`).
+    /// Optionale strengere Mindestrolle zum Schreiben (`None` = `operator`, sonst `basic`/`admin`).
     pub min_write_role: Option<String>,
+    /// Optionale Protokoll-Kategorie (`none`, `alarm_p1`, `alarm_p2`, `event`).
+    pub log_category: Option<String>,
 }
 
 /// Request-Payload zum Aktualisieren eines bestehenden Tags.
@@ -53,8 +55,10 @@ pub struct UpdateTagRequest {
     pub log_enabled: Option<bool>,
     /// Tag in der SPS beschreibbar.
     pub writable: Option<bool>,
-    /// Optionale strengere Mindestrolle zum Schreiben (`None` = `basic`, sonst `operator`/`admin`).
+    /// Optionale strengere Mindestrolle zum Schreiben (`None` = `operator`, sonst `basic`/`admin`).
     pub min_write_role: Option<String>,
+    /// Optionale Protokoll-Kategorie (`none`, `alarm_p1`, `alarm_p2`, `event`).
+    pub log_category: Option<String>,
 }
 
 /// Normalisiert eine optionale Einheit (`None` bei leerem oder reinem Whitespace-String).
@@ -82,6 +86,7 @@ fn normalize_sampling_interval(interval_ms: i64) -> i64 {
 }
 
 /// Normalisiert und validiert die optionale Mindestrolle für das Schreiben eines Tags.
+/// `None` bedeutet Standard (`operator`).
 fn normalize_min_write_role(role: Option<String>) -> Result<Option<String>, &'static str> {
     let Some(raw) = role else {
         return Ok(None);
@@ -91,12 +96,31 @@ fn normalize_min_write_role(role: Option<String>) -> Result<Option<String>, &'st
         return Ok(None);
     }
     match UserRole::parse_strict(&trimmed) {
-        Some(UserRole::Viewer) => Err("Viewer kann keine Schreibberechtigung erhalten."),
         Some(UserRole::Basic) => Ok(Some("basic".to_string())),
-        Some(UserRole::Operator) => Ok(None),
         Some(UserRole::Admin) => Ok(Some("admin".to_string())),
+        Some(UserRole::Viewer) => Err("Viewer kann keine Schreibberechtigung erhalten."),
+        Some(UserRole::Operator) => Ok(None),
         None => Err("Ungültige Mindestrolle. Erlaubt sind: 'basic', 'operator', 'admin'."),
     }
+}
+
+/// Normalisiert und validiert die Protokoll-Kategorie und prüft, dass Alarme/Ereignisse boolesch sind.
+fn normalize_log_category(
+    raw: Option<String>,
+    data_type: ValueKind,
+) -> Result<LogCategory, &'static str> {
+    let cat = match raw {
+        None => LogCategory::None,
+        Some(s) => LogCategory::parse_strict(&s).ok_or(
+            "Ungültige Protokoll-Kategorie. Erlaubt sind: 'none', 'alarm_p1', 'alarm_p2', 'event'.",
+        )?,
+    };
+
+    if cat != LogCategory::None && data_type != ValueKind::Bool {
+        return Err("Alarme und Ereignisse sind nur für Tags vom Datentyp 'bool' zulässig.");
+    }
+
+    Ok(cat)
 }
 
 /// Prüft, ob eine SPS mit `plc_id` existiert.
@@ -140,12 +164,16 @@ pub(super) async fn add_tag(
         Err(resp) => return resp,
     }
 
+    let data_type = payload.data_type.unwrap_or(ValueKind::Real);
     let min_write_role = match normalize_min_write_role(payload.min_write_role) {
         Ok(r) => r,
         Err(msg) => return (StatusCode::BAD_REQUEST, msg).into_response(),
     };
+    let log_category = match normalize_log_category(payload.log_category, data_type) {
+        Ok(c) => c,
+        Err(msg) => return (StatusCode::BAD_REQUEST, msg).into_response(),
+    };
 
-    let data_type = payload.data_type.unwrap_or(ValueKind::Real);
     let unit = normalize_unit(payload.unit);
     let deadband = normalize_deadband(payload.deadband);
     let sampling_interval =
@@ -154,8 +182,8 @@ pub(super) async fn add_tag(
     let writable = payload.writable.unwrap_or(false);
 
     let res = sqlx::query(
-        "INSERT INTO tags (plc_id, name, node_id, data_type, unit, deadband, sampling_interval_ms, log_enabled, writable, min_write_role)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO tags (plc_id, name, node_id, data_type, unit, deadband, sampling_interval_ms, log_enabled, writable, min_write_role, log_category)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(plc_id)
     .bind(&payload.name)
@@ -167,6 +195,7 @@ pub(super) async fn add_tag(
     .bind(log_enabled)
     .bind(writable)
     .bind(min_write_role)
+    .bind(log_category)
     .execute(&state.db.config_pool)
     .await;
 
@@ -195,6 +224,10 @@ pub(super) async fn update_tag(
         Ok(r) => r,
         Err(msg) => return (StatusCode::BAD_REQUEST, msg).into_response(),
     };
+    let log_category = match normalize_log_category(payload.log_category, payload.data_type) {
+        Ok(c) => c,
+        Err(msg) => return (StatusCode::BAD_REQUEST, msg).into_response(),
+    };
 
     let unit = normalize_unit(payload.unit);
     let deadband = normalize_deadband(payload.deadband);
@@ -204,7 +237,7 @@ pub(super) async fn update_tag(
 
     let res = sqlx::query(
         "UPDATE tags
-         SET name = ?, node_id = ?, data_type = ?, unit = ?, deadband = ?, sampling_interval_ms = ?, log_enabled = ?, writable = ?, min_write_role = ?
+         SET name = ?, node_id = ?, data_type = ?, unit = ?, deadband = ?, sampling_interval_ms = ?, log_enabled = ?, writable = ?, min_write_role = ?, log_category = ?
          WHERE id = ?",
     )
     .bind(&payload.name)
@@ -216,6 +249,7 @@ pub(super) async fn update_tag(
     .bind(log_enabled)
     .bind(writable)
     .bind(min_write_role)
+    .bind(log_category)
     .bind(tag_id)
     .execute(&state.db.config_pool)
     .await;

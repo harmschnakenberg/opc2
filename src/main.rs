@@ -65,8 +65,11 @@ async fn main() -> Result<()> {
 
     let writer_db = db_manager.clone();
     let writer_token = cancel_token.clone();
+    let writer_notifications = notifications.clone();
     let writer_handle: JoinHandle<()> = tokio::spawn(async move {
-        writer_db.start_batch_writer(rx, writer_token).await;
+        writer_db
+            .start_batch_writer(rx, writer_token, Some(&writer_notifications))
+            .await;
     });
 
     let supervisor_db = db_manager.clone();
@@ -83,12 +86,13 @@ async fn main() -> Result<()> {
         )
         .await;
     });
+
     // Eigenen Sender in main() verwerfen, damit der mpsc-Channel nach dem Stoppen der Worker schließt
     drop(tx);
 
     let api_state = ApiState {
         db: db_manager.clone(),
-        notifications,
+        notifications: notifications,
         reload_tx,
     };
     let app = api::create_router(api_state);
