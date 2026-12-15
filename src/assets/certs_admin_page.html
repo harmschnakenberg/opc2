@@ -1,0 +1,43 @@
+<div class="grid-2">
+    <section class="card">
+        <h2>Eigenes Client-Zertifikat</h2>
+        <p class="muted">
+            Lade das vom OPC-UA-Logger erzeugte Client-Zertifikat (<code>client_cert.der</code>) herunter,
+            um es auf der SPS / dem OPC-UA-Server als vertrauenswürdig zu hinterlegen.
+        </p>
+        <a href="/api/certs/client" download="client_cert.der">
+            <button type="button">Client-Zertifikat herunterladen (.der)</button>
+        </a>
+    </section>
+
+    <section class="card">
+        <h2>Server-Zertifikat hochladen</h2>
+        <p class="muted">
+            Lade das Zertifikat des OPC-UA-Servers (max. 64 KB) hoch, um es direkt im
+            <code>trusted</code>-Store abzulegen.
+        </p>
+        <form id="uploadCertForm">
+            <label for="serverCertFile">Zertifikatsdatei (.der / .cer / .pem)</label>
+            <input id="serverCertFile" type="file" accept=".der,.cer,.crt,.pem" required />
+            <button type="submit">Hochladen &amp; vertrauen</button>
+        </form>
+    </section>
+</div>
+
+<section class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
+        <h2 style="margin:0;">Abgelehnte Server-Zertifikate (<code>./pki/rejected</code>)</h2>
+        <button id="refreshRejectedBtn" class="secondary small" type="button">Aktualisieren</button>
+    </div>
+    <table>
+        <thead>
+            <tr>
+                <th>Dateiname</th>
+                <th>Größe</th>
+                <th>Zeitstempel (UTC)</th>
+                <th>Aktion</th>
+            </tr>
+        </thead>
+        <tbody id="rejectedBody"></tbody>
+    </table>
+</section>

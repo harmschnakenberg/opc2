@@ -1,0 +1,130 @@
+<section class="card">
+    <div
+        style="display:flex; justify-content:space-between; align-items:end; flex-wrap:wrap; gap:1rem; margin-bottom:1rem;">
+        <div style="min-width:260px; flex:1; max-width:420px;">
+            <label for="plcSelect">Zugehörige SPS auswählen</label>
+            <select id="plcSelect" style="margin-bottom:0;"></select>
+        </div>
+        <button id="refreshTagsBtn" class="secondary small" type="button">Tags neu laden</button>
+    </div>
+
+    <table>
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Name</th>
+                <th>Node-ID</th>
+                <th>Datentyp</th>
+                <th>Einheit</th>
+                <th>Deadband</th>
+                <th>Intervall (ms)</th>
+                <th>Logging</th>
+                <th>Kategorie</th>
+                <th>Schreibrecht</th>
+                <th>Aktionen</th>
+            </tr>
+        </thead>
+        <tbody id="tagsBody"></tbody>
+    </table>
+</section>
+
+<section class="card">
+    <div
+        style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:0.75rem;">
+        <h2 style="margin:0;">OPC-UA Adressraum (Baumansicht)</h2>
+        <div class="actions">
+            <button id="browseRootBtn" class="secondary small" type="button">Root (Objects) laden</button>
+            <button id="expandAllLoadedBtn" class="secondary small" type="button">Geladene ausklappen</button>
+            <button id="collapseAllBtn" class="secondary small" type="button">Alle einklappen</button>
+        </div>
+    </div>
+
+    <div class="grid-2" style="margin-bottom:0.75rem;">
+        <div>
+            <label for="browseFilterInput">Baum filtern (Name oder Node-ID)</label>
+            <input id="browseFilterInput" placeholder="z. B. Temp, DB1 oder ns=3..." style="margin-bottom:0;" />
+        </div>
+        <div>
+            <label for="jumpNodeInput">Direkt zu Node-ID springen</label>
+            <div style="display:flex; gap:0.5rem;">
+                <input id="jumpNodeInput" placeholder='z. B. ns=3;s="DB1"' style="margin-bottom:0;" />
+                <button id="jumpNodeBtn" class="small" type="button" style="white-space:nowrap;">Springen</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="browseTreeBox"
+        style="max-height:680px; overflow-y:auto; border:1px solid var(--border); border-radius:8px; padding:0.6rem; background:var(--panel-2);">
+        <div class="muted">Wähle eine SPS und klicke auf „Root (Objects) laden“, um den Baum aufzubauen.</div>
+    </div>
+</section>
+
+<section class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
+        <h2 id="tagFormTitle" style="margin:0;">Neuen Tag anlegen</h2>
+        <button id="cancelEditTagBtn" class="secondary small hidden" type="button">Bearbeitung abbrechen</button>
+    </div>
+    <form id="tagForm">
+        <input id="editTagId" type="hidden" />
+        <div class="grid-3">
+            <div>
+                <label for="tagName">Tag-Name</label>
+                <input id="tagName" required placeholder="z. B. Temperatur Raum 1" />
+            </div>
+            <div>
+                <label for="tagNodeId">OPC-UA Node-ID</label>
+                <input id="tagNodeId" required placeholder='ns=3;s="DB1"."Temp"' />
+            </div>
+            <div>
+                <label for="tagDataType">Datentyp</label>
+                <select id="tagDataType">
+                    <option value="real" selected>real (Gleitkomma)</option>
+                    <option value="int">int (Ganzzahl)</option>
+                    <option value="bool">bool (Digital)</option>
+                </select>
+            </div>
+            <div>
+                <label for="tagUnit">Einheit (optional)</label>
+                <input id="tagUnit" placeholder="z. B. °C, bar, rpm" />
+            </div>
+            <div>
+                <label for="tagDeadband">Deadband (&ge; 0)</label>
+                <input id="tagDeadband" type="number" step="any" min="0" value="0.1" required />
+            </div>
+            <div>
+                <label for="tagInterval">Abtastintervall (ms, min. 10)</label>
+                <input id="tagInterval" type="number" step="1" min="10" value="1000" required />
+            </div>
+            <div>
+                <label for="tagLogCategory">Protokoll-Kategorie</label>
+                <select id="tagLogCategory">
+                    <option value="none" selected>Keine (nur Messwert)</option>
+                    <option value="alarm_p1">Alarm Priorität 1 (wichtig, bool)</option>
+                    <option value="alarm_p2">Alarm Priorität 2 (unwichtig, bool)</option>
+                    <option value="event">Ereignis (bool)</option>
+                </select>
+            </div>
+            <div>
+                <label for="tagMinWriteRole">Mindestrolle zum Schreiben</label>
+                <select id="tagMinWriteRole">
+                    <option value="basic">basic (lockerer)</option>
+                    <option value="operator" selected>operator (Standard)</option>
+                    <option value="admin">admin (strenger)</option>
+                </select>
+            </div>
+            <div style="display:flex; flex-direction:column; justify-content:center; gap:0.5rem; padding-top:0.5rem;">
+                <label
+                    style="display:flex; align-items:center; gap:0.5rem; margin:0; color:var(--text); cursor:pointer;">
+                    <input id="tagLogEnabled" type="checkbox" checked style="width:auto; margin:0;" />
+                    <span>In Datenbank loggen</span>
+                </label>
+                <label
+                    style="display:flex; align-items:center; gap:0.5rem; margin:0; color:var(--text); cursor:pointer;">
+                    <input id="tagWritable" type="checkbox" style="width:auto; margin:0;" />
+                    <span>Schreibbar in SPS (Sollwert)</span>
+                </label>
+            </div>
+        </div>
+        <button id="tagSubmitBtn" type="submit">Tag anlegen</button>
+    </form>
+</section>

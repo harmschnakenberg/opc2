@@ -1,0 +1,48 @@
+<section class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
+        <h2 style="margin:0;">Gespeicherte Charts</h2>
+        <button id="refreshChartsBtn" class="secondary small" type="button">Neu laden</button>
+    </div>
+    <table>
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Titel</th>
+                <th>Tag-IDs</th>
+                <th>Standardbereich</th>
+                <th>Ansicht</th>
+                <th>Aktionen</th>
+            </tr>
+        </thead>
+        <tbody id="chartsBody"></tbody>
+    </table>
+</section>
+
+<section class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
+        <h2 id="chartFormTitle" style="margin:0;">Neues Chart anlegen</h2>
+        <button id="cancelEditChartBtn" class="secondary small hidden" type="button">Abbrechen</button>
+    </div>
+    <form id="chartForm">
+        <input id="editChartId" type="hidden" />
+        <div class="grid-2">
+            <div>
+                <label for="chartTitle">Titel</label>
+                <input id="chartTitle" required placeholder="z. B. Raum 1 Raumtemperaturen" />
+            </div>
+            <div>
+                <label for="chartDefaultHours">Standard-Zeitbereich (Stunden)</label>
+                <input id="chartDefaultHours" type="number" min="1" max="2160" value="8" required />
+            </div>
+        </div>
+
+        <div style="margin-bottom:0.9rem;">
+            <label>Konfigurierte Tags auswählen (nach Name)</label>
+            <div id="chartTagPicker"
+                style="max-height:220px; overflow-y:auto; border:1px solid var(--border); border-radius:8px; padding:0.6rem; background:var(--panel-2);">
+                <span class="muted">Lade verfügbare Tags...</span>
+            </div>
+        </div>
+        <button type="submit">Chart speichern</button>
+    </form>
+</section>

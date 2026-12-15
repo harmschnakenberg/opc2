@@ -48,6 +48,8 @@ pub(crate) fn render_admin_page(
         nav_links.push_str(&format!("<a href=\"{href}\"{active_cls}>{label}</a>"));
     }
 
+    let css: &str = include_str!("../assets/render_admin_page.css");
+
     let html = format!(
         r##"<!-- html --><!doctype html>
 <html lang="de">
@@ -56,159 +58,7 @@ pub(crate) fn render_admin_page(
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{page_title} – Kreutzträger</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />  
-  <style>
-    :root {{
-      --bg: #0f172a;
-      --panel: #1e293b;
-      --panel-2: #162033;
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --border: #334155;
-      --accent: #38bdf8;
-      --accent-text: #082f49;
-      --danger: #ef4444;
-      --ok: #22c55e;
-    }}
-    * {{ box-sizing: border-box; }}
-    body {{
-      margin: 0;
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.5;
-    }}
-    .container {{
-      max-width: 1120px;
-      margin: 1.5rem auto 3rem auto;
-      padding: 0 1rem;
-    }}
-    nav.topbar {{
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.5rem;
-      margin-bottom: 1.25rem;
-      padding-bottom: 0.75rem;
-      border-bottom: 1px solid var(--border);
-    }}
-    nav.topbar a {{
-      color: var(--muted);
-      text-decoration: none;
-      padding: 0.4rem 0.75rem;
-      border-radius: 6px;
-      font-weight: 600;
-      font-size: 0.9rem;
-    }}
-    nav.topbar a:hover {{ background: var(--panel); color: var(--text); }}
-    nav.topbar a.active {{ background: var(--accent); color: var(--accent-text); }}
-    header {{
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 1rem;
-      margin-bottom: 1.25rem;
-    }}
-    h1 {{ font-size: 1.4rem; margin: 0; }}
-    h2 {{ font-size: 1.05rem; margin: 0 0 0.75rem 0; }}
-    .card {{
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 1.2rem;
-      margin-bottom: 1.2rem;
-    }}
-     .grid-1 {{
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(370px, 1fr));
-      gap: 1.2rem;
-    }}
-    .grid-2 {{
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-      gap: 1.2rem;
-    }}
-    .grid-3 {{
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 0.9rem;
-    }}
-    label {{
-      display: block;
-      font-size: 0.85rem;
-      color: var(--muted);
-      margin-bottom: 0.25rem;
-    }}
-    input, select, textarea {{
-      width: 100%;
-      padding: 0.55rem 0.7rem;
-      border-radius: 6px;
-      border: 1px solid var(--border);
-      background: var(--panel-2);
-      color: var(--text);
-      margin-bottom: 0.75rem;
-      font-family: inherit;
-    }}
-    button {{
-      cursor: pointer;
-      border: 0;
-      border-radius: 6px;
-      padding: 0.55rem 0.9rem;
-      font-weight: 600;
-      background: var(--accent);
-      color: var(--accent-text);
-    }}
-    button.secondary {{ background: #334155; color: var(--text); }}
-    button.danger {{ background: var(--danger); color: #fff; padding: 0.35rem 0.65rem; font-size: 0.85rem; }}
-    button.small {{ padding: 0.35rem 0.65rem; font-size: 0.85rem; }}
-    .actions {{ display: flex; gap: 0.4rem; flex-wrap: wrap; }}
-    table {{
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.9rem;
-    }}
-    th, td {{
-      text-align: left;
-      padding: 0.55rem 0.5rem;
-      border-bottom: 1px solid var(--border);
-      vertical-align: middle;
-    }}
-    th {{ color: var(--muted); font-weight: 600; }}
-    code {{
-      background: var(--panel-2);
-      padding: 0.15rem 0.35rem;
-      border-radius: 4px;
-      font-size: 0.85em;
-    }}
-    .status {{
-      padding: 0.65rem 0.9rem;
-      border-radius: 8px;
-      margin-bottom: 1rem;
-      display: none;
-      font-size: 0.9rem;
-    }}
-    .status.ok {{ display: block; background: rgba(34, 197, 94, 0.15); border: 1px solid var(--ok); color: #86efac; }}
-    .status.err {{ display: block; background: rgba(239, 68, 68, 0.15); border: 1px solid var(--danger); color: #fca5a5; }}
-    .notification-toast {{
-      display: none;
-      position: fixed;
-      top: 1rem;
-      right: 1rem;
-      z-index: 1100;
-      width: min(420px, calc(100vw - 2rem));
-      padding: 1rem;
-      border: 1px solid var(--danger);
-      border-radius: 8px;
-      background: var(--panel);
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-      color: #fca5a5;
-    }}
-    .notification-toast.visible {{ display: block; }}
-    .notification-toast-header {{ display: flex; justify-content: space-between; gap: 1rem; }}
-    .notification-toast button {{ padding: 0 0.4rem; }}
-    .hidden {{ display: none; }}
-    .muted {{ color: var(--muted); font-size: 0.88rem; }}
-    nav.topbar a.alarm-active {{ background: #dc2626 !important; color: #ffffff !important; }}
-  </style>
+  <style>{css}</style>
 </head>
 <body>
   <div class="container">

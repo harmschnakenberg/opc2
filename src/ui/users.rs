@@ -3,55 +3,62 @@ use axum::response::Html;
 
 /// Liefert die HTML-Weboberfläche zur Benutzerverwaltung (`GET /admin/users`).
 pub(crate) async fn users_admin_page() -> Html<String> {
+    let main_html: &str = include_str!("../assets/users_admin_page.html");
+    let page_script: &str = include_str!("../assets/users_admin_page.js");
+    render_admin_page("Benutzerverwaltung", "users", main_html, page_script)
+
+    /*
     let main_html = r##"<!-- html -->
-      <section class="card">
-        <h2>Benutzerkonten</h2>
-        <table>
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>Benutzername</th>
-              <th>Rolle</th>
-              <th>Angelegt (UTC)</th>
-              <th>Aktion</th>
-            </tr>
-          </thead>
-          <tbody id="usersBody"></tbody>
-        </table>
-      </section>
+         <section class="card">
+           <h2>Benutzerkonten</h2>
+           <table>
+             <thead>
+               <tr>
+                 <th>ID</th>
+                 <th>Benutzername</th>
+                 <th>Rolle</th>
+                 <th>Angelegt (UTC)</th>
+                 <th>Aktion</th>
+               </tr>
+             </thead>
+             <tbody id="usersBody"></tbody>
+           </table>
+         </section>
 
-      <div class="grid-2">
-        <section id="createUserCard" class="card">
-          <h2>Neuen Benutzer anlegen</h2>
-          <form id="createUserForm">
-            <label for="newUsername">Benutzername</label>
-            <input id="newUsername" name="username" required />
-            <label for="newPassword">Passwort (mind. 8 Zeichen)</label>
-            <input id="newPassword" name="password" type="password" minlength="8" required />
-            <label for="newRole">Rolle</label>
-            <select id="newRole" name="role">
-              <option value="viewer">Betrachter</option>
-              <option value="basic">Benutzer</option>
-              <option value="operator">Bediener</option>
-              <option value="admin">Verwalter</option>
-            </select>
-            <button type="submit">Benutzer erstellen</button>
-          </form>
-        </section>
+         <div class="grid-2">
+           <section id="createUserCard" class="card">
+             <h2>Neuen Benutzer anlegen</h2>
+             <form id="createUserForm">
+               <label for="newUsername">Benutzername</label>
+               <input id="newUsername" name="username" required />
+               <label for="newPassword">Passwort (mind. 8 Zeichen)</label>
+               <input id="newPassword" name="password" type="password" minlength="8" required />
+               <label for="newRole">Rolle</label>
+               <select id="newRole" name="role">
+                 <option value="viewer">Betrachter</option>
+                 <option value="basic">Benutzer</option>
+                 <option value="operator">Bediener</option>
+                 <option value="admin">Verwalter</option>
+               </select>
+               <button type="submit">Benutzer erstellen</button>
+             </form>
+           </section>
 
-        <section class="card">
-          <h2>Eigenes Passwort ändern</h2>
-          <form id="passwordForm">
-            <label for="currentPassword">Aktuelles Passwort</label>
-            <input id="currentPassword" name="current_password" type="password" required />
-            <label for="newOwnPassword">Neues Passwort (mind. 8 Zeichen)</label>
-            <input id="newOwnPassword" name="new_password" type="password" minlength="8" required />
-            <button type="submit">Passwort speichern</button>
-          </form>
-        </section>
-      </div>
-    "##;
+           <section class="card">
+             <h2>Eigenes Passwort ändern</h2>
+             <form id="passwordForm">
+               <label for="currentPassword">Aktuelles Passwort</label>
+               <input id="currentPassword" name="current_password" type="password" required />
+               <label for="newOwnPassword">Neues Passwort (mind. 8 Zeichen)</label>
+               <input id="newOwnPassword" name="new_password" type="password" minlength="8" required />
+               <button type="submit">Passwort speichern</button>
+             </form>
+           </section>
+         </div>
+       "##;
+       */
 
+    /*
     let page_script = r##"//js
       const createUserCard = document.getElementById("createUserCard");
       const usersBody = document.getElementById("usersBody");
@@ -151,5 +158,5 @@ pub(crate) async fn users_admin_page() -> Html<String> {
       }
     "##;
 
-    render_admin_page("Benutzerverwaltung", "users", main_html, page_script)
+    */
 }

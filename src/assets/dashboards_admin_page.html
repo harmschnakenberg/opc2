@@ -1,0 +1,138 @@
+<section class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
+        <h2 style="margin:0;">Gespeicherte Dashboards</h2>
+        <button id="refreshDashboardsBtn" class="secondary small" type="button">Neu laden</button>
+    </div>
+    <table>
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Titel</th>
+                <th>Widgets</th>
+                <th>Ansicht</th>
+                <th>Aktionen</th>
+            </tr>
+        </thead>
+        <tbody id="dashboardsBody"></tbody>
+    </table>
+</section>
+
+<section class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
+        <h2 id="dashFormTitle" style="margin:0;">Neues Dashboard anlegen</h2>
+        <button id="cancelEditDashBtn" class="secondary small hidden" type="button">Abbrechen</button>
+    </div>
+    <form id="dashboardForm">
+        <input id="editDashId" type="hidden" />
+        <div class="grid-2">
+            <div>
+                <label for="dashTitle">Dashboard-Titel</label>
+                <input id="dashTitle" required placeholder="z. B. Linie 1 Übersicht" />
+            </div>
+            <div>
+                <label for="dashCols">Grid-Spalten (CSS Grid)</label>
+                <input id="dashCols" type="number" min="1" max="6" value="3" />
+            </div>
+        </div>
+
+        <div
+            style="display:flex; justify-content:space-between; align-items:center; margin-top:0.75rem; margin-bottom:0.4rem;">
+            <h2 id="widgetEditorTitle" style="margin:0;">Widget hinzufügen</h2>
+            <button id="cancelEditWidgetBtn" class="secondary small hidden" type="button">Widget-Bearbeitung
+                abbrechen</button>
+        </div>
+        <input id="editWidgetIndex" type="hidden" />
+
+        <div class="grid-3">
+            <div>
+                <label for="wTitle">Widget-Titel</label>
+                <input id="wTitle" placeholder="z. B. Kondensationsdruck" />
+            </div>
+            <div>
+                <label for="wType">Widget-Typ</label>
+                <select id="wType">
+                    <option value="gauge" selected>Gauge (Tacho/Skala)</option>
+                    <option value="value">Numerischer Wert</option>
+                    <option value="indicator">Leuchtmelder (Bool)</option>
+                </select>
+            </div>
+            <div>
+                <label for="wTagSelect">Haupt-Tag (nach Name)</label>
+                <select id="wTagSelect" style="margin-bottom:0;"></select>
+            </div>
+            <div>
+                <label for="wUnit">Einheit</label>
+                <input id="wUnit" placeholder="z. B. bar, °C" />
+            </div>
+        </div>
+
+        <div id="indicatorOnlyFields" class="grid-3 hidden" style="margin-top:0.25rem;">
+            <div>
+                <label for="wTrueLabel">Text bei TRUE (EIN)</label>
+                <input id="wTrueLabel" placeholder="z. B. EIN / AKTIV" />
+            </div>
+            <div>
+                <label for="wFalseLabel">Text bei FALSE (AUS)</label>
+                <input id="wFalseLabel" placeholder="z. B. AUS / INAKTIV" />
+            </div>
+            <div style="display:flex; align-items:center; gap:0.5rem; padding-top:1.2rem;">
+                <input id="wInvertBool" type="checkbox" style="width:auto; margin:0;" />
+                <label for="wInvertBool" style="margin:0; color:var(--text);">Logik invertieren (TRUE =
+                    Alarm/AUS)</label>
+            </div>
+        </div>
+
+        <div id="gaugeOnlyFields" style="margin-top:0.25rem;">
+            <div class="grid-2">
+                <div>
+                    <label for="wMin">Min (Skalenanfang)</label>
+                    <input id="wMin" type="number" step="any" value="0" />
+                </div>
+                <div>
+                    <label for="wMax">Max (Skalenende)</label>
+                    <input id="wMax" type="number" step="any" value="100" />
+                </div>
+            </div>
+
+            <div class="grid-2">
+                <div>
+                    <label for="wLowTagSelect">Low-Grenzwert Quelle (rot &lt; Low)</label>
+                    <select id="wLowTagSelect"></select>
+                    <div id="wLowFixedWrap">
+                        <label for="wLow">Fester Low-Wert (optional)</label>
+                        <input id="wLow" type="number" step="any" placeholder="z. B. 10" />
+                    </div>
+                </div>
+                <div>
+                    <label for="wHighTagSelect">High-Grenzwert Quelle (rot &gt; High)</label>
+                    <select id="wHighTagSelect"></select>
+                    <div id="wHighFixedWrap">
+                        <label for="wHigh">Fester High-Wert (optional)</label>
+                        <input id="wHigh" type="number" step="any" placeholder="z. B. 85" />
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <button id="saveWidgetBtn" class="secondary small" type="button" style="margin-bottom:0.9rem;">+ Widget zur
+            Liste hinzufügen</button>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Titel</th>
+                    <th>Typ</th>
+                    <th>Tag</th>
+                    <th>Bereich / Grenzwerte</th>
+                    <th>Einheit</th>
+                    <th>Aktionen</th>
+                </tr>
+            </thead>
+            <tbody id="widgetsPreviewBody"></tbody>
+        </table>
+
+        <div style="margin-top:1rem;">
+            <button type="submit">Dashboard speichern</button>
+        </div>
+    </form>
+</section>

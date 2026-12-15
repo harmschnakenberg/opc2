@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="de">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sollwerte – Ansicht</title>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --panel: #1e293b;
+            --panel-2: #162033;
+            --text: #f1f5f9;
+            --muted: #94a3b8;
+            --border: #334155;
+            --accent: #38bdf8;
+            --accent-text: #082f49;
+            --ok: #22c55e;
+            --danger: #ef4444;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+        }
+
+        .wrap {
+            max-width: 1180px;
+            margin: 1.5rem auto 3rem;
+            padding: 0 1rem;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 1rem;
+            margin-bottom: 1.25rem;
+        }
+
+        .card {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 1rem;
+            margin-bottom: 1rem;
+        }
+
+        a.btn,
+        button {
+            background: #334155;
+            color: var(--text);
+            text-decoration: none;
+            border: 0;
+            padding: 0.45rem 0.8rem;
+            border-radius: 6px;
+            font-weight: 600;
+            font-size: 0.9rem;
+            cursor: pointer;
+        }
+
+        button.primary {
+            background: var(--accent);
+            color: var(--accent-text);
+        }
+
+        button:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+
+        .sp-grid {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .sp-grid th,
+        .sp-grid td {
+            padding: 0.7rem 0.65rem;
+            border-bottom: 1px solid var(--border);
+            text-align: left;
+            vertical-align: middle;
+        }
+
+        .sp-grid th {
+            color: var(--muted);
+            font-size: 0.85rem;
+        }
+
+        .actual-box {
+            display: inline-flex;
+            align-items: baseline;
+            gap: 0.35rem;
+            background: #0b1220;
+            color: #f8fafc;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 0.45rem 0.7rem;
+            font-family: monospace;
+            font-size: 1rem;
+            font-weight: 700;
+            min-width: 120px;
+        }
+
+        .setpoint-box {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.45rem;
+            background: #f8fafc;
+            color: #0f172a;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            padding: 0.25rem 0.6rem;
+        }
+
+        .setpoint-box.locked {
+            background: #cbd5e1;
+            opacity: 0.75;
+        }
+
+        .setpoint-box input {
+            width: 110px;
+            border: 0;
+            background: transparent;
+            color: #0f172a;
+            font-family: monospace;
+            font-size: 1rem;
+            font-weight: 700;
+            padding: 0.2rem;
+            outline: none;
+        }
+
+        .setpoint-unit {
+            color: #0f172a;
+            font-family: monospace;
+            font-size: 0.92rem;
+            font-weight: 600;
+            user-select: none;
+        }
+
+        .muted {
+            color: var(--muted);
+            font-size: 0.84rem;
+        }
+
+        .msg {
+            padding: 0.65rem 0.9rem;
+            border-radius: 8px;
+            margin-bottom: 1rem;
+            display: none;
+            font-size: 0.9rem;
+        }
+
+        .msg.ok {
+            display: block;
+            background: rgba(34, 197, 94, 0.15);
+            border: 1px solid var(--ok);
+            color: #86efac;
+        }
+
+        .msg.err {
+            display: block;
+            background: rgba(239, 68, 68, 0.15);
+            border: 1px solid var(--danger);
+            color: #fca5a5;
+        }
+
+        .tooltip {
+            position: relative;
+            display: inline-block;
+            cursor: pointer;
+        }
+
+        .tooltip .tooltiptext {
+            visibility: hidden;
+            width: 120px;
+            background-color: #555;
+            color: #fff;
+            text-align: center;
+            padding: 5px 0;
+            border-radius: 6px;
+            position: absolute;
+            z-index: 1;
+            bottom: 125%;
+            left: 50%;
+            margin-left: -60px;
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+
+        .tooltip:hover .tooltiptext {
+            visibility: visible;
+            opacity: 1;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="wrap">
+        <header>
+            <div>
+                <h1 id="spTitle" style="margin:0;">Sollwerte werden geladen...</h1>
+                <div id="spSub" class="muted"></div>
+            </div>
+            <div style="display:flex; gap:0.5rem;">
+                <a class="btn" href="/setpoint">Alle Sollwert-Seiten</a>
+                <a class="btn" href="/admin/setpoints">Konfiguration</a>
+            </div>
+        </header>
+
+        <div id="msgBox" class="msg"></div>
+
+        <div class="card">
+            <table class="sp-grid">
+                <thead>
+                    <tr>
+                        <th>Beschreibung</th>
+                        <th>Ist</th>
+                        <th>Soll</th>
+                        <th>Bereich / Rolle</th>
+                        <th>Aktion</th>
+                    </tr>
+                </thead>
+                <tbody id="spBody"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        const setpointId = parseInt(window.location.pathname.split("/").filter(Boolean).pop(), 10);
+        const spBody = document.getElementById("spBody");
+        const msgBox = document.getElementById("msgBox");
+
+        let items = [];
+        let liveMap = {};
+        let draftValues = {};
+        let dirtyInputs = {};
+
+        function showMsg(text, isErr = false) {
+            msgBox.textContent = text;
+            msgBox.className = "msg " + (isErr ? "err" : "ok");
+        }
+
+        function escapeHtml(s) {
+            return String(s ?? "")
+                .replaceAll("&", "&amp;")
+                .replaceAll("<", "&lt;")
+                .replaceAll(">", "&gt;")
+                .replaceAll('"', "&quot;");
+        }
+
+        function fmtNum(v) {
+            if (v === null || v === undefined || !Number.isFinite(Number(v))) return "-";
+            const n = Number(v);
+            return Number.isInteger(n) ? n.toFixed(0) : n.toFixed(2);
+        }
+
+        function getInitialSetpointValue(item) {
+            const spEntry = liveMap[item.setpoint_tag_id];
+            if (spEntry && Number.isFinite(Number(spEntry.value))) {
+                return String(Number(spEntry.value));
+            }
+            return String(item.min_val);
+        }
+
+        function buildRowsOnce() {
+            spBody.innerHTML = "";
+            if (!Array.isArray(items) || items.length === 0) {
+                spBody.innerHTML = `<tr><td colspan="5" class="muted">Keine Sollwert-Zeilen konfiguriert.</td></tr>`;
+                return;
+            }
+
+            for (const item of items) {
+                if (draftValues[item.id] === undefined) {
+                    draftValues[item.id] = getInitialSetpointValue(item);
+                }
+
+                const spUnit = item.setpoint_unit || "";
+                const canWrite = Boolean(item.can_write);
+
+                const tr = document.createElement("tr");
+                tr.setAttribute("data-row-id", String(item.id));
+                tr.innerHTML = `
+          <td>
+            <strong>${escapeHtml(item.description)}</strong>
+            <div class="muted">${escapeHtml(item.setpoint_tag_name)}</div>
+          </td>
+          <td>
+            <div class="actual-box">
+              <span data-act-val="${item.id}">-</span>
+              ${item.actual_unit ? `<span class="muted">${escapeHtml(item.actual_unit)}</span>` : ""}
+            </div>
+          </td>
+          <td>
+            <div class="tooltip setpoint-box ${canWrite ? "" : "locked"}">
+              <input type="number" step="any" data-inp="${item.id}" value="${escapeHtml(draftValues[item.id])}" ${canWrite ? "" : "disabled"} />
+              ${spUnit ? `<span class="setpoint-unit">${escapeHtml(spUnit)}</span>` : ""}
+              <span class="tooltiptext">
+                <div>${item.min_val} .. ${item.max_val}</div>
+                <div class="muted">Mindestrolle: <code>${escapeHtml(item.min_write_role)}</code></div>
+              </span>
+            </div>
+          </td>
+          <td>
+            <div>${item.min_val} .. ${item.max_val}</div>
+            <div class="muted">Mindestrolle: <code>${escapeHtml(item.min_write_role)}</code></div>
+          </td>
+          <td>
+            <button class="primary" type="button" data-send="${item.id}" ${canWrite ? "" : "disabled"}>Senden</button>
+          </td>
+        `;
+
+                const inp = tr.querySelector(`input[data-inp="${item.id}"]`);
+                inp.addEventListener("input", () => {
+                    draftValues[item.id] = inp.value;
+                    dirtyInputs[item.id] = true;
+                });
+                inp.addEventListener("blur", () => {
+                    if (inp.value.trim() === "") {
+                        dirtyInputs[item.id] = false;
+                        draftValues[item.id] = getInitialSetpointValue(item);
+                        inp.value = draftValues[item.id];
+                    }
+                });
+                inp.addEventListener("keydown", (e) => {
+                    if (e.key === "Enter") {
+                        e.preventDefault();
+                        sendSetpoint(item, inp);
+                    }
+                });
+
+                const sendBtn = tr.querySelector(`button[data-send="${item.id}"]`);
+                sendBtn.addEventListener("click", () => sendSetpoint(item, inp));
+
+                spBody.appendChild(tr);
+            }
+
+            updateLiveValuesInPlace();
+        }
+
+        function updateLiveValuesInPlace() {
+            if (!Array.isArray(items)) return;
+
+            for (const item of items) {
+                const actEntry = liveMap[item.actual_tag_id];
+                const actEl = spBody.querySelector(`[data-act-val="${item.id}"]`);
+                if (actEl) {
+                    actEl.textContent = actEntry ? fmtNum(actEntry.value) : "-";
+                }
+
+                const inp = spBody.querySelector(`input[data-inp="${item.id}"]`);
+                if (inp) {
+                    const isFocused = document.activeElement === inp;
+                    const isDirty = Boolean(dirtyInputs[item.id]);
+                    if (!isFocused && !isDirty) {
+                        const nextVal = getInitialSetpointValue(item);
+                        draftValues[item.id] = nextVal;
+                        if (inp.value !== nextVal) {
+                            inp.value = nextVal;
+                        }
+                    }
+                }
+            }
+        }
+
+        async function sendSetpoint(item, inp) {
+            const val = parseFloat(inp.value);
+            if (!Number.isFinite(val)) {
+                showMsg("Bitte einen gültigen Zahlenwert eingeben.", true);
+                return;
+            }
+            if (val < item.min_val || val > item.max_val) {
+                showMsg(
+                    `Wert ${val} liegt außerhalb des erlaubten Bereichs [${item.min_val} .. ${item.max_val}] für '${item.description}'.`,
+                    true
+                );
+                return;
+            }
+
+            const resp = await fetch(`/api/setpoints/items/${item.id}/write`, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ value: val }),
+            });
+
+            if (resp.ok) {
+                draftValues[item.id] = String(val);
+                dirtyInputs[item.id] = false;
+                showMsg(`Sollwert ${val} für '${item.description}' gesendet.`);
+            } else {
+                showMsg((await resp.text()) || `Schreiben fehlgeschlagen (${resp.status}).`, true);
+            }
+        }
+
+        async function pollLive() {
+            const ids = [...new Set(items.flatMap((i) => [i.actual_tag_id, i.setpoint_tag_id]).filter(Boolean))];
+            if (ids.length === 0) return;
+            const resp = await fetch(`/api/live-values?tag_ids=${encodeURIComponent(ids.join(","))}`, {
+                credentials: "same-origin",
+            });
+            if (resp.ok) {
+                const list = await resp.json();
+                for (const entry of list) {
+                    liveMap[entry.tag_id] = entry;
+                }
+                updateLiveValuesInPlace();
+            }
+        }
+
+        (async function init() {
+            const resp = await fetch(`/api/setpoints/${setpointId}`, { credentials: "same-origin" });
+            if (resp.status === 401) {
+                window.location.href = "/admin";
+                return;
+            }
+            if (!resp.ok) {
+                document.getElementById("spTitle").textContent = "Sollwert-Seite nicht gefunden";
+                return;
+            }
+            const data = await resp.json();
+            document.getElementById("spTitle").textContent = data.title;
+            document.title = data.title + " – Sollwerte";
+            document.getElementById("spSub").textContent = `Setpoint-Seite #${data.id}`;
+            items = data.items || [];
+            buildRowsOnce();
+            await pollLive();
+            setInterval(pollLive, 1000);
+        })();
+    </script>
+</body>
+
+</html>

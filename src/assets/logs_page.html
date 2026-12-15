@@ -1,0 +1,165 @@
+<section class="card">
+    <div class="actions" style="margin-bottom:1rem; border-bottom:1px solid var(--border); padding-bottom:0.75rem;">
+        <button id="tabActiveBtn" type="button" class="small">Aktuelle Alarme</button>
+        <button id="tabHistoryBtn" type="button" class="secondary small">Historische Alarme</button>
+        <button id="tabSetpointsBtn" type="button" class="secondary small">Sollwertänderungen</button>
+    </div>
+
+    <div class="grid-3" style="align-items:end; margin-bottom:0.75rem;">
+        <div>
+            <label for="filterDesc">Beschreibung (Tag-Name)</label>
+            <input id="filterDesc" placeholder="Nach Beschreibung filtern..." style="margin-bottom:0;" />
+        </div>
+        <div>
+            <label for="filterFrom">Von (Zeitstempel)</label>
+            <input id="filterFrom" type="datetime-local" style="margin-bottom:0;" />
+        </div>
+        <div>
+            <label for="filterTo">Bis (Zeitstempel)</label>
+            <input id="filterTo" type="datetime-local" style="margin-bottom:0;" />
+        </div>
+    </div>
+
+    <div
+        style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:1rem;">
+        <div class="actions">
+            <button id="applyFiltersBtn" type="button" class="small">Filter anwenden</button>
+            <button id="reset24hBtn" type="button" class="secondary small">Letzte 24h</button>
+            <button id="refreshLogsBtn" type="button" class="secondary small">Aktualisieren</button>
+        </div>
+        <div id="historyCategoryFilters" class="actions hidden">
+            <label
+                style="display:inline-flex; align-items:center; gap:0.35rem; margin:0; color:var(--text); cursor:pointer;">
+                <input id="catP1" type="checkbox" checked style="width:auto; margin:0;" />
+                <span class="log-clr-came">Priorität 1</span>
+            </label>
+            <label
+                style="display:inline-flex; align-items:center; gap:0.35rem; margin:0; color:var(--text); cursor:pointer;">
+                <input id="catP2" type="checkbox" checked style="width:auto; margin:0;" />
+                <span class="log-clr-came">Priorität 2</span>
+            </label>
+            <label
+                style="display:inline-flex; align-items:center; gap:0.35rem; margin:0; color:var(--text); cursor:pointer;">
+                <input id="catEvent" type="checkbox" checked style="width:auto; margin:0;" />
+                <span class="log-clr-event">Ereignisse</span>
+            </label>
+        </div>
+    </div>
+
+    <!-- TAB 1: AKTUELLE ALARME -->
+    <div id="panelActive">
+        <div class="grid-2" style="margin-bottom:0.75rem;">
+            <div>
+                <label for="filterActivePrio">Priorität filtern</label>
+                <select id="filterActivePrio" style="margin-bottom:0;">
+                    <option value="all" selected>Alle Prioritäten (1 &amp; 2)</option>
+                    <option value="alarm_p1">Priorität 1</option>
+                    <option value="alarm_p2">Priorität 2</option>
+                </select>
+            </div>
+            <div>
+                <label for="filterActiveUser">Benutzer (ACK)</label>
+                <input id="filterActiveUser" placeholder="Nach Benutzer filtern..." style="margin-bottom:0;" />
+            </div>
+        </div>
+
+        <div class="actions" style="margin-bottom:0.75rem;">
+            <button id="ackSelectedBtn" type="button" class="small">Ausgewählte Alarme quittieren</button>
+        </div>
+
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:36px;"><input id="selectAllActive" type="checkbox" style="width:auto; margin:0;" />
+                    </th>
+                    <th>Zeit</th>
+                    <th>Priorität</th>
+                    <th>Benutzer</th>
+                    <th>Beschreibung</th>
+                </tr>
+            </thead>
+            <tbody id="activeAlarmsBody"></tbody>
+        </table>
+    </div>
+
+    <!-- TAB 2: HISTORISCHE ALARME & EREIGNISSE -->
+    <div id="panelHistory" class="hidden">
+        <div class="grid-2" style="margin-bottom:0.75rem;">
+            <div>
+                <label for="filterHistPrio">Priorität / Typ filtern</label>
+                <select id="filterHistPrio" style="margin-bottom:0;">
+                    <option value="all" selected>Alle</option>
+                    <option value="1">Priorität 1</option>
+                    <option value="2">Priorität 2</option>
+                    <option value="event">Ereignis</option>
+                </select>
+            </div>
+            <div>
+                <label for="filterHistDesc">Beschreibung</label>
+                <input id="filterHistDesc" placeholder="Nach Beschreibung filtern..." style="margin-bottom:0;" />
+            </div>
+        </div>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Zeit</th>
+                    <th>Priorität</th>
+                    <th>Benutzer</th>
+                    <th>Beschreibung</th>
+                </tr>
+            </thead>
+            <tbody id="historyAlarmsBody"></tbody>
+        </table>
+    </div>
+
+    <!-- TAB 3: SOLLWERTÄNDERUNGEN -->
+    <div id="panelSetpoints" class="hidden">
+        <div class="grid-2" style="margin-bottom:0.75rem;">
+            <div>
+                <label for="filterSpUser">Benutzer / Quelle</label>
+                <input id="filterSpUser" placeholder="Benutzer oder 'plc' filtern..." style="margin-bottom:0;" />
+            </div>
+        </div>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Zeit</th>
+                    <th>Beschreibung</th>
+                    <th>Alter Wert</th>
+                    <th>Neuer Wert</th>
+                    <th>Benutzer / Quelle</th>
+                </tr>
+            </thead>
+            <tbody id="setpointLogsBody"></tbody>
+        </table>
+    </div>
+</section>
+
+<style>
+    .log-clr-came {
+        color: #ef4444;
+        font-weight: 600;
+    }
+
+    .log-clr-ack {
+        color: #3b82f6;
+        font-weight: 600;
+    }
+
+    .log-clr-went {
+        color: #22c55e;
+        font-weight: 600;
+    }
+
+    .log-clr-event {
+        color: #eab308;
+        font-weight: 600;
+    }
+
+    .log-clr-setpoint {
+        color: #e2e8f0;
+        font-weight: 600;
+    }
+</style>
