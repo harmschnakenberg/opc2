@@ -11,13 +11,9 @@ pub mod setpoints;
 mod tags;
 mod users;
 
-//use crate::api::logs::get_event_logs;
-
 use crate::db::DatabaseManager;
 use crate::notifications::NotificationStore;
-use crate::ui::charts::charts_overview_page;
-use crate::ui::dashboards::dashboards_overview_page;
-use crate::ui::setpoints::setpoints_overview_page;
+use crate::ui::pages::{charts_overview_page, dashboards_overview_page, setpoints_overview_page};
 
 use axum::{
     extract::{Request, State},
