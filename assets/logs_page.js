@@ -20,14 +20,29 @@ const activeAlarmsBody = document.getElementById("activeAlarmsBody");
 const selectAllActive = document.getElementById("selectAllActive");
 
 const filterHistPrio = document.getElementById("filterHistPrio");
-//const filterHistDesc = document.getElementById("filterHistDesc");
 const historyAlarmsBody = document.getElementById("historyAlarmsBody");
 
 const filterSpUser = document.getElementById("filterSpUser");
 const setpointLogsBody = document.getElementById("setpointLogsBody");
 
 let activeTimeFilterEnabled = false;
+let activeAlarmsPollTimer = null;
+let lastNavAlarmActive = null;
 
+function stopActiveAlarmsPolling() {
+    if (activeAlarmsPollTimer !== null) {
+        clearInterval(activeAlarmsPollTimer);
+        activeAlarmsPollTimer = null;
+    }
+}
+
+function startActiveAlarmsPolling() {
+    stopActiveAlarmsPolling();
+    activeAlarmsPollTimer = setInterval(() => {
+        if (document.hidden || activeTab !== "active") return;
+        loadActiveAlarmsTab();
+    }, 2000);
+}
 function toLocalInputValue(ms) {
     const d = new Date(ms);
     const pad = (n) => String(n).padStart(2, "0");
@@ -83,6 +98,12 @@ function setActiveTab(tab) {
     panelSetpoints.classList.toggle("hidden", tab !== "setpoints");
     historyCategoryFilters.classList.toggle("hidden", tab !== "history");
 
+    if (tab === "active") {
+        startActiveAlarmsPolling();
+    } else {
+        stopActiveAlarmsPolling();
+    }
+
     loadCurrentTab();
 }
 
@@ -110,15 +131,24 @@ async function loadActiveAlarmsTab() {
         return true;
     });
 
+    // Bereits angehakte Tag-IDs vor dem Neuaufbau sichern
+    const previouslyCheckedIds = new Set(
+        [...activeAlarmsBody.querySelectorAll(".active-alarm-cb:checked")]
+            .map((cb) => parseInt(cb.getAttribute("data-tag-id"), 10))
+            .filter(Number.isFinite)
+    );
+
     activeAlarmsBody.innerHTML = "";
-    selectAllActive.checked = false;
 
     if (filtered.length === 0) {
+        selectAllActive.checked = false;
         activeAlarmsBody.innerHTML = `<tr><td colspan="5" class="muted">Keine aktuellen Alarme vorhanden.</td></tr>`;
         return;
     }
 
     for (const a of filtered) {
+        const tagIdNum = Number(a.tag_id);
+        const isChecked = previouslyCheckedIds.has(tagIdNum);
         const isAck = Boolean(a.acknowledged);
         const rowCls = isAck ? "log-clr-ack" : "log-clr-came";
         const displayTs = isAck && a.ack_timestamp_ms ? a.ack_timestamp_ms : a.came_timestamp_ms;
@@ -127,7 +157,7 @@ async function loadActiveAlarmsTab() {
 
         const tr = document.createElement("tr");
         tr.innerHTML = `
-            <td><input type="checkbox" class="active-alarm-cb" data-tag-id="${a.tag_id}" style="width:auto; margin:0;" /></td>
+            <td><input type="checkbox" class="active-alarm-cb" data-tag-id="${a.tag_id}" ${isChecked ? "checked" : ""} style="width:auto; margin:0;" /></td>
             <td class="${rowCls}">${escapeHtml(formatTs(displayTs))}</td>
             <td class="${rowCls}">${escapeHtml(formatPriority(a.category))}</td>
             <td class="${rowCls}">${escapeHtml(displayUser)}</td>
@@ -135,6 +165,9 @@ async function loadActiveAlarmsTab() {
           `;
         activeAlarmsBody.appendChild(tr);
     }
+
+    const allRowCbs = [...activeAlarmsBody.querySelectorAll(".active-alarm-cb")];
+    selectAllActive.checked = allRowCbs.length > 0 && allRowCbs.every((cb) => cb.checked);
 }
 
 async function loadHistoryTab() {
@@ -330,5 +363,7 @@ async function onAuthenticated() {
     setDefaultLast24Hours();
     await loadCurrentTab();
     await refreshAlarmNavIndicator();
+    if (activeTab === "active") {
+        startActiveAlarmsPolling();
+    }
 }
-

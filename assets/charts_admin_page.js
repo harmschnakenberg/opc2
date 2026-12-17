@@ -88,7 +88,7 @@ function renderTagPicker(orderedIds) {
         const title = document.createElement("div");
         title.className = "muted";
         title.style.marginBottom = "0.35rem";
-        title.textContent = "Reihenfolge der Kurven (unten → oben im Chart):";
+        title.textContent = "Reihenfolge beim Zeichnen der Kurven:";
         orderBox.appendChild(title);
 
         selectedTagOrder.forEach((id, idx) => {
@@ -196,7 +196,6 @@ async function loadCharts() {
             <td>${c.id}</td>
             <td>${escapeHtml(c.title)}</td>
             <td><code>${escapeHtml(c.tag_ids_json)}</code></td>
-            <td>${DEFAULT_CHART_RANGE_HOURS} h</td>
             <td><a href="/chart/${c.id}"><code>/chart/${c.id}</code></a></td>
             <td class="actions">
               <button class="secondary small" data-edit="${c.id}" type="button">Bearbeiten</button>

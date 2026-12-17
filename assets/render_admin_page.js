@@ -139,6 +139,14 @@ async function checkSession() {
     }
 }
 
+function syncActiveTabWithNavAlarmState(hasActiveAlarms) {
+    const changed = lastNavAlarmActive !== null && lastNavAlarmActive !== hasActiveAlarms;
+    lastNavAlarmActive = hasActiveAlarms;
+    if (changed && activeTab === "active" && !document.hidden) {
+        loadActiveAlarmsTab();
+    }
+}
+
 async function refreshAlarmNavIndicator() {
     const navLink = document.querySelector('nav.topbar a[href="/logs"]');
     if (!navLink) return;
@@ -152,6 +160,7 @@ async function refreshAlarmNavIndicator() {
         const list = await resp.json();
         const hasActive = Array.isArray(list) && list.length > 0;
         navLink.classList.toggle("alarm-active", hasActive);
+        syncActiveTabWithNavAlarmState(hasActive);
     } catch (_) {
         navLink.classList.remove("alarm-active");
     }

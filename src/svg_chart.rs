@@ -69,12 +69,14 @@ struct ChartLayout {
 
 /// Farbpalette für mehrere Messreihen im dunklen Chart-Theme.
 const SERIES_PALETTE: &[&str] = &[
+    "#94e2d5", // Türkis
+    "#f9e2af", // Gelb
     "#89b4fa", // Blau
     "#a6e3a1", // Grün
-    "#f9e2af", // Gelb
     "#f38ba8", // Rot/Rose
     "#cba6f7", // Lila
-    "#94e2d5", // Türkis
+    "#c7c7c7", // Grau
+    "#ff5ee4", // Magenta
 ];
 
 /// Maximale Punktzahl pro Serie nach dem LTTB-Downsampling.
@@ -377,7 +379,8 @@ impl SvgChartGenerator {
             let y_low = lane_top + layout.lane_h - 4.0;
             let y_high = lane_top + 4.0;
             let y_mid = (y_low + y_high) * 0.5;
-            let safe_label = Self::escape_xml(&series.label);
+            //let safe_label = Self::escape_xml(&series.label);
+            let safe_label = ""; //kein label
             let safe_color = Self::escape_xml(series.color);
 
             let mut path_data = String::with_capacity(series.points.len() * 20);
@@ -429,15 +432,6 @@ impl SvgChartGenerator {
 
         legend
     }
-
-    // /// Liefert ein Platzhalter-SVG, wenn keine Messdaten vorliegen.
-    // fn empty_chart_svg(width: usize, height: usize) -> String {
-    //     format!(
-    //         r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">
-    //             <text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" font-family="sans-serif">Keine Daten vorhanden</text>
-    //         </svg>"##
-    //     )
-    // }
 
     /// Formatiert das fertige SVG-Dokument inklusive Achsen, Legende, Zeitachse und Digital-Spuren.
     #[allow(clippy::too_many_arguments)]
