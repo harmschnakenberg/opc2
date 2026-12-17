@@ -328,6 +328,16 @@ impl DatabaseManager {
         )
     }
 
+    /// Liefert alle Tags einer SPS, bei denen das Logging aktiviert ist (`log_enabled = 1`).
+    pub async fn get_loggable_tags_for_plc(&self, plc_id: i64) -> Result<Vec<TagConfig>> {
+        Ok(sqlx::query_as::<_, TagConfig>(
+            "SELECT * FROM tags WHERE plc_id = ? AND log_enabled = 1 ORDER BY id ASC",
+        )
+        .bind(plc_id)
+        .fetch_all(&self.config_pool)
+        .await?)
+    }
+
     /// Liefert alle gespeicherten Chart-Konfigurationen aus `config.sqlite`.
     pub async fn get_all_charts(&self) -> Result<Vec<crate::models::ChartConfig>> {
         Ok(sqlx::query_as::<_, crate::models::ChartConfig>(

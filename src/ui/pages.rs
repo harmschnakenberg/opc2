@@ -1,7 +1,5 @@
-use axum::response::Html;
 use super::{render_admin_page, with_live_notification_listener};
-
-
+use axum::response::Html;
 
 /// Liefert die HTML-Seite zur Verwaltung der OPC-UA-Zertifikate (`GET /admin/certs`).
 pub(crate) async fn certs_admin_page() -> Html<String> {
@@ -50,7 +48,7 @@ pub(crate) async fn dashboard_view_page() -> Html<String> {
 /// Übersicht und Verlinkung aller konfigurierten Dashboards (`GET /dashboard/`).
 pub(crate) async fn dashboards_overview_page() -> Html<String> {
     let html = include_str!("../../assets/dashboards_overview_page.html");
-    with_live_notification_listener(html.to_string())    
+    with_live_notification_listener(html.to_string())
 }
 
 /// Liefert die Protokoll-/Alarmseite mit den Tabs:
@@ -93,7 +91,7 @@ pub(crate) async fn setpoints_admin_page() -> Html<String> {
 /// Sollwert-Ansicht (`/setpoint/:setpoint_id`) mit Beschreibung, Ist-Wert und editierbarem Sollwert.
 pub(crate) async fn setpoint_view_page() -> Html<String> {
     let html: &str = include_str!("../../assets/setpoint_view_page.html");
-    with_live_notification_listener(html.to_string())   
+    with_live_notification_listener(html.to_string())
 }
 
 /// Übersicht aller konfigurierten Sollwert-Seiten (`GET /setpoint`).

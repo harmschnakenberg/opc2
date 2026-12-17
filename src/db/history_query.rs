@@ -177,7 +177,7 @@ impl DatabaseManager {
         Ok(results)
     }
 
-    /// Fragt Alarm- und Ereigniseinträge über mehrere Tagesdatenbanken hinweg ab.
+    /// Fragt Alarm- und Ereigniseinträge über mehrere Tagesdatenbanken hinweg ab. Maximal 2000 Ergebnisse.
     pub async fn query_alarm_event_logs(
         &self,
         categories: &[&str],
@@ -209,7 +209,7 @@ impl DatabaseManager {
             let rows = sqlx::query_as::<_, AlarmEventLogEntry>(
                 "SELECT id, timestamp_ms, tag_id, tag_name, category, event_type, username, message
                  FROM alarm_event_logs
-                 ORDER BY timestamp_ms DESC, id DESC",
+                 ORDER BY timestamp_ms DESC, id DESC LIMIT 2000",
             )
             .fetch_all(&pool)
             .await;

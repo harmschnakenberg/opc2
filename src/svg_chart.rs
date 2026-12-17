@@ -1,6 +1,6 @@
 use crate::api::history::render_y_axis_grid;
 use crate::models::{ApiDataPoint, ValueKind};
-use chrono::{DateTime, TimeZone, Utc};
+use chrono::{DateTime, Local};
 use std::fmt::Write;
 
 /// Darstellungsart des SVG-Pfads für eine Messreihe.
@@ -88,10 +88,12 @@ const DIGITAL_LANE_GAP: f64 = 8.0;
 pub struct SvgChartGenerator;
 
 impl SvgChartGenerator {
-    /// Erzeugt ein SVG-Chart für eine einzelne Messreihe.
+    /// Erzeugt ein SVG-Chart für eine einzelne Messreihe im Bereich `[start_ms, end_ms]`.
     pub fn generate_single_chart(
         label: &str,
         data: &[ApiDataPoint],
+        start_ms: i64,
+        end_ms: i64,
         width: usize,
         height: usize,
         style: ChartStyle,
@@ -102,24 +104,22 @@ impl SvgChartGenerator {
             style,
             color: None,
         }];
-        Self::generate_multi_chart(&series, width, height)
+        Self::generate_multi_chart(&series, start_ms, end_ms, width, height)
     }
 
-    /// Erzeugt ein SVG-Chart mit analogen Serien oben und gestapelten Digital-Spuren unten.
+    /// Erzeugt ein SVG-Chart mit analogen Serien oben, Digital-Spuren unten und Zeitachse über `[start_ms, end_ms]`.
     pub fn generate_multi_chart(
         series_list: &[ChartSeries<'_>],
+        start_ms: i64,
+        end_ms: i64,
         width: usize,
         height: usize,
     ) -> String {
         let non_empty: Vec<&ChartSeries<'_>> =
             series_list.iter().filter(|s| !s.data.is_empty()).collect();
 
-        if non_empty.is_empty() {
-            return Self::empty_chart_svg(width, height);
-        }
-
         let sampled = Self::sample_series(&non_empty);
-        let layout = Self::compute_layout(&sampled, width, height);
+        let layout = Self::compute_layout(&sampled, start_ms, end_ms, width, height);
         let analog_paths = Self::build_analog_paths(&sampled, &layout);
         let digital_markup = Self::build_digital_lanes(&sampled, &layout);
 
@@ -159,8 +159,13 @@ impl SvgChartGenerator {
             .collect()
     }
 
-    /// Ermittelt gemeinsame Zeitspanne, analoge Wertespanne, Zonen und Zeitachsen-Position.
-    fn compute_layout(sampled: &[SampledSeries<'_>], width: usize, height: usize) -> ChartLayout {
+    fn compute_layout(
+        sampled: &[SampledSeries<'_>],
+        start_ms: i64,
+        end_ms: i64,
+        width: usize,
+        height: usize,
+    ) -> ChartLayout {
         let left_pad = 64.0;
         let right_pad = 36.0;
         let top_pad = 44.0;
@@ -195,7 +200,11 @@ impl SvgChartGenerator {
         };
         let svg_height = (axis_y + axis_label_space).max(height as f64);
 
-        let (min_ts, max_ts) = Self::time_bounds(sampled);
+        let (min_ts, max_ts) = if end_ms > start_ms {
+            (start_ms as f64, end_ms as f64)
+        } else {
+            (0.0, 1.0)
+        };
         let (min_val, max_val) = Self::analog_value_bounds(sampled);
 
         ChartLayout {
@@ -218,21 +227,20 @@ impl SvgChartGenerator {
         }
     }
 
-    /// Formatiert einen Unix-Timestamp in Millisekunden als lesbare UTC-Zeitangabe.
+    /// Formatiert einen Unix-Timestamp in Millisekunden als lokale Zeitangabe.
     fn format_timestamp_label(ts_ms: i64, span_ms: i64) -> String {
-        let Some(dt) = DateTime::from_timestamp_millis(ts_ms) else {
+        let Some(utc_dt) = DateTime::from_timestamp_millis(ts_ms) else {
             return ts_ms.to_string();
         };
-        let utc_dt = Utc.from_utc_datetime(&dt.naive_utc());
+        let local_dt = utc_dt.with_timezone(&Local);
         const ONE_DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
         if span_ms <= ONE_DAY_MS {
-            utc_dt.format("%H:%M:%S").to_string()
+            local_dt.format("%H:%M:%S").to_string()
         } else {
-            utc_dt.format("%m-%d %H:%M").to_string()
+            local_dt.format("%d.%m. %H:%M").to_string()
         }
     }
-
     /// Rendert die gemeinsame Zeitachse mit Tick-Marken, Rasterlinien und Timestamp-Labels.
     fn build_time_axis(layout: &ChartLayout) -> String {
         const TICK_COUNT: usize = 5;
@@ -281,25 +289,6 @@ impl SvgChartGenerator {
         }
 
         out
-    }
-
-    /// Ermittelt den gemeinsamen Zeitbereich (`min_ts`, `max_ts`) aller Serien.
-    fn time_bounds(sampled: &[SampledSeries<'_>]) -> (f64, f64) {
-        let mut min_ts = f64::INFINITY;
-        let mut max_ts = f64::NEG_INFINITY;
-
-        for s in sampled {
-            if let (Some(first), Some(last)) = (s.points.first(), s.points.last()) {
-                min_ts = min_ts.min(first.ts as f64);
-                max_ts = max_ts.max(last.ts as f64);
-            }
-        }
-
-        if !min_ts.is_finite() || !max_ts.is_finite() {
-            (0.0, 1.0)
-        } else {
-            (min_ts, max_ts)
-        }
     }
 
     /// Ermittelt Minimum und Maximum nur über analoge Serien (`Line` / `Step`),
@@ -441,14 +430,14 @@ impl SvgChartGenerator {
         legend
     }
 
-    /// Liefert ein Platzhalter-SVG, wenn keine Messdaten vorliegen.
-    fn empty_chart_svg(width: usize, height: usize) -> String {
-        format!(
-            r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">
-                <text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" font-family="sans-serif">Keine Daten vorhanden</text>
-            </svg>"##
-        )
-    }
+    // /// Liefert ein Platzhalter-SVG, wenn keine Messdaten vorliegen.
+    // fn empty_chart_svg(width: usize, height: usize) -> String {
+    //     format!(
+    //         r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">
+    //             <text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" font-family="sans-serif">Keine Daten vorhanden</text>
+    //         </svg>"##
+    //     )
+    // }
 
     /// Formatiert das fertige SVG-Dokument inklusive Achsen, Legende, Zeitachse und Digital-Spuren.
     #[allow(clippy::too_many_arguments)]

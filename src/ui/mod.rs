@@ -22,7 +22,7 @@ pub(crate) fn render_admin_page(
         ("/admin/dashboards", "Dashboards", "dashboards"),
         ("/admin/setpoints", "Sollwerte", "setpoints"),
         ("/admin/charts", "Charts", "charts"),
-        ("/logs", "Protokoll / Alarme", "logs"),
+        ("/logs", "Alarme", "logs"),
     ];
 
     let mut nav_links = String::new();
@@ -70,10 +70,10 @@ pub(crate) fn render_admin_page(
 
     <div id="statusBox" class="status"></div>
     <aside id="notificationToast" class="notification-toast" role="alert" aria-live="assertive">
-      <div class="notification-toast-header">
+      <a class="notification-toast-header" href="/logs">
         <strong id="notificationToastMessage"></strong>
         <button id="dismissNotificationToast" class="secondary small" type="button" aria-label="Benachrichtigung schließen">×</button>
-      </div>
+      </a>
       <div id="notificationToastActionHint"></div>
     </aside>
 
@@ -107,28 +107,9 @@ pub(crate) fn render_admin_page(
 }
 
 pub(crate) fn with_live_notification_listener(mut html: String) -> Html<String> {
-    let listener = r##"
-  <style>
-    .notification-toast {
-      display: none;
-      position: fixed;
-      top: 1rem;
-      right: 1rem;
-      z-index: 1100;
-      width: min(420px, calc(100vw - 2rem));
-      padding: 1rem;
-      border: 1px solid #ef4444;
-      border-radius: 8px;
-      background: #1e293b;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-      color: #fca5a5;
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-    }
-    .notification-toast.visible { display: block; }
-    .notification-toast-header { display: flex; justify-content: space-between; gap: 1rem; }
-  </style>
-  <script>
-    (async () => {
+    let css: &str = include_str!("../../assets/render_admin_page.css");
+    let script: &str = r##"
+  (async () => {
       const authResponse = await fetch("/api/auth/me", { credentials: "same-origin" });
       if (!authResponse.ok) return;
 
@@ -137,10 +118,10 @@ pub(crate) fn with_live_notification_listener(mut html: String) -> Html<String> 
       toast.setAttribute("role", "alert");
       toast.setAttribute("aria-live", "assertive");
       toast.innerHTML = `
-        <div class="notification-toast-header">
+        <a class="notification-toast-header" href="/logs">
           <strong></strong>
           <button type="button" aria-label="Benachrichtigung schließen">×</button>
-        </div>
+        </a>
         <div></div>
       `;
       const message = toast.querySelector("strong");
@@ -163,12 +144,73 @@ pub(crate) fn with_live_notification_listener(mut html: String) -> Html<String> 
         }
       });
     })().catch((error) => console.error("Benachrichtigungskanal konnte nicht gestartet werden:", error));
-  </script>
-"##;
+ 
+    "##;
+
+    let html_part: String = format!("<style>{}</style><script>{}</script>", css, script);
+    //     let listener = r##"
+    //   <style>
+    //     .notification-toast {
+    //       display: none;
+    //       position: fixed;
+    //       top: 1rem;
+    //       right: 1rem;
+    //       z-index: 1100;
+    //       width: min(420px, calc(100vw - 2rem));
+    //       padding: 1rem;
+    //       border: 1px solid #ef4444;
+    //       border-radius: 8px;
+    //       background: #1e293b;
+    //       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    //       color: #fca5a5;
+    //       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    //     }
+    //     .notification-toast.visible { display: block; }
+    //     .notification-toast-header { display: flex; justify-content: space-between; gap: 1rem; }
+    //   </style>
+    //   <script>
+    //     (async () => {
+    //       const authResponse = await fetch("/api/auth/me", { credentials: "same-origin" });
+    //       if (!authResponse.ok) return;
+
+    //       const toast = document.createElement("aside");
+    //       toast.className = "notification-toast";
+    //       toast.setAttribute("role", "alert");
+    //       toast.setAttribute("aria-live", "assertive");
+    //       toast.innerHTML = `
+    //         <div class="notification-toast-header">
+    //           <strong></strong>
+    //           <button type="button" aria-label="Benachrichtigung schließen">×</button>
+    //         </div>
+    //         <div></div>
+    //       `;
+    //       const message = toast.querySelector("strong");
+    //       const actionHint = toast.querySelector("div:last-child");
+    //       toast.querySelector("button").addEventListener("click", () => toast.classList.remove("visible"));
+    //       document.body.appendChild(toast);
+
+    //       const stream = new EventSource("/api/notifications/stream");
+    //       stream.addEventListener("notification", (event) => {
+    //         try {
+    //           const notification = JSON.parse(event.data);
+    //           if (notification.kind !== "server_unreachable" && notification.kind !== "alarm_triggered") return;
+    //           const titlePrefix = notification.title ? `${notification.title}: ` : "";
+    //           const msgText = typeof notification.message === "string" ? notification.message : "";
+    //           message.textContent = `${titlePrefix}${msgText}`.trim();
+    //           actionHint.textContent = typeof notification.action_hint === "string" ? notification.action_hint : "";
+    //           toast.classList.add("visible");
+    //         } catch (error) {
+    //           console.error("Systembenachrichtigung konnte nicht verarbeitet werden:", error);
+    //         }
+    //       });
+    //     })().catch((error) => console.error("Benachrichtigungskanal konnte nicht gestartet werden:", error));
+    //   </script>
+    // "##;
+
     let body_close = html
         .rfind("</body>")
         .expect("UI page template must contain a closing body tag");
-    html.insert_str(body_close, listener);
+    html.insert_str(body_close, &html_part);
     Html(html)
 }
 

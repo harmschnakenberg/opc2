@@ -354,12 +354,28 @@
         }
 
         function toLocalInputVal(ms) {
-            const d = new Date(ms - new Date().getTimezoneOffset() * 60000);
-            return d.toISOString().slice(0, 16);
+            const d = new Date(ms);
+            const pad = (n) => String(n).padStart(2, "0");
+            return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
         }
 
         function fromLocalInputVal(val) {
-            const t = Date.parse(val);
+            if (!val) return null;
+            const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(val.trim());
+            if (!m) {
+                const t = Date.parse(val);
+                return Number.isNaN(t) ? null : t;
+            }
+            const d = new Date(
+                Number(m[1]),
+                Number(m[2]) - 1,
+                Number(m[3]),
+                Number(m[4]),
+                Number(m[5]),
+                Number(m[6] || "0"),
+                0
+            );
+            const t = d.getTime();
             return Number.isNaN(t) ? null : t;
         }
 

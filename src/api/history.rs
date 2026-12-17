@@ -108,6 +108,12 @@ fn parse_tag_ids(raw: &str) -> Result<Vec<i64>, &'static str> {
 
 /// Sammelt alle Tagesdaten im Bereich `[start_ms, end_ms]` (inklusive).
 fn collect_dates_in_range(start_ms: i64, end_ms: i64) -> Vec<NaiveDate> {
+    /*
+    start_ms und end_ms kommen bereits als UTC-Epoch-Millisekunden an.
+    Wenn eine lokale Tagesgrenze in der Nacht nah an UTC liegt,
+    könnte man dates optional einen Tag vor start_dt beginnen lassen
+    */
+
     let Some(start_dt) = Utc.timestamp_millis_opt(start_ms).single() else {
         return Vec::new();
     };
@@ -262,6 +268,8 @@ pub(super) async fn get_tag_history(
                 let svg = SvgChartGenerator::generate_single_chart(
                     &label,
                     &data,
+                    params.start_ms,
+                    params.end_ms,
                     DEFAULT_CHART_WIDTH,
                     DEFAULT_CHART_HEIGHT,
                     style,
@@ -303,6 +311,8 @@ pub(super) async fn get_multi_tag_history(
 
             let svg = SvgChartGenerator::generate_multi_chart(
                 &series,
+                params.start_ms,
+                params.end_ms,
                 DEFAULT_CHART_WIDTH,
                 DEFAULT_CHART_HEIGHT,
             );

@@ -70,7 +70,7 @@ pub(super) async fn get_alarm_history(
         .db
         .query_alarm_event_logs(
             &cats,
-            Some(&["came", "went", "ack"]),
+            Some(&["came", "went", "ack"]), //, "event"
             params.name.as_deref(),
             params.from_ms,
             params.to_ms,
@@ -110,6 +110,10 @@ pub(super) async fn acknowledge_alarms(
             continue;
         }
         let Some(alarm) = active_by_tag.get(&tag_id) else {
+            print!(
+                "TagId {} kann nicht quittiert werden, da es kein aktiver Alarm ist",
+                &tag_id
+            );
             continue;
         };
 

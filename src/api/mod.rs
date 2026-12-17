@@ -130,10 +130,7 @@ pub fn create_router(state: ApiState) -> Router {
             "/api/notifications/stream",
             get(notifications::stream_notifications),
         )
-        //.route("/api/logs/alarms/active", get(logs::get_active_alarms))
-        //.route("/api/logs/alarms/history", get(logs::get_alarm_history))
-        //.route("/api/logs/alarms/ack", post(logs::acknowledge_alarms))
-        //.route("/api/logs/setpoints", get(logs::get_setpoint_change_logs))
+        .route("/api/logs/alarms/ack", post(logs::acknowledge_alarms))
         .route_layer(from_fn_with_state(
             state.clone(),
             auth::require_session_auth,
@@ -212,7 +209,6 @@ pub fn create_router(state: ApiState) -> Router {
         .route("/favicon.svg", get(crate::ui::favicon_svg))
         .route("/api/logs/alarms/active", get(logs::get_active_alarms))
         .route("/api/logs/alarms/history", get(logs::get_alarm_history))
-        .route("/api/logs/alarms/ack", post(logs::acknowledge_alarms))
         .route("/api/logs/events", get(logs::get_event_logs))
         .route("/api/logs/setpoints", get(logs::get_setpoint_change_logs));
 

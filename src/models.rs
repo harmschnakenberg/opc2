@@ -7,6 +7,7 @@ use sqlx::{
     Type,
 };
 use std::borrow::Cow;
+use std::fmt;
 
 /// Benutzerrollen in aufsteigender Berechtigungsreihenfolge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -56,6 +57,17 @@ pub enum LogCategory {
     AlarmP1,
     AlarmP2,
     Event,
+}
+
+impl fmt::Display for LogCategory {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            LogCategory::AlarmP1 => write!(f, "Prio 1"),
+            LogCategory::AlarmP2 => write!(f, "Prio 2"),
+            LogCategory::Event => write!(f, "Ereignis"),
+            LogCategory::None => write!(f, ""),
+        }
+    }
 }
 
 impl LogCategory {

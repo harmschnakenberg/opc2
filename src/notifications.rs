@@ -27,6 +27,7 @@ pub enum MessageSeverity {
     Info,
     Warning,
     Error,
+    Alarm,
 }
 
 /// Strukturierte Meldung für den Benutzer (z. B. zum Zertifikataustausch).

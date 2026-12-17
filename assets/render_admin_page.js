@@ -16,14 +16,12 @@ function showSystemNotification(notification) {
     const isAlarmTriggered = notification.kind === "alarm_triggered";
     // if (!isServerUnreachable && !isAlarmTriggered) return;
 
+    const category = notification.category ? `${notification.category}: ` : "";
     const titlePrefix = notification.title ? `${notification.title}: ` : "";
     const msgText = typeof notification.message === "string" ? notification.message : "";
 
-    if (!isAlarmTriggered) {
-        notificationToastMessage.textContent = `${titlePrefix}${msgText}`.trim();
-        notificationToastActionHint.textContent = typeof notification.action_hint === "string" ? notification.action_hint : "";
-    }
-
+    notificationToastMessage.textContent = `${titlePrefix}${msgText}`.trim();
+    notificationToastActionHint.textContent = typeof notification.action_hint === "string" ? notification.action_hint : "";
     notificationToast.classList.add("visible");
 
     if (isAlarmTriggered && typeof refreshAlarmNavIndicator === "function") {
@@ -113,10 +111,8 @@ async function refreshCurrentUserRole() {
 }
 
 async function checkSession() {
-
     const me = await refreshCurrentUserRole();
     if (me) {
-
         currentUser = me;
         loginCard.classList.add("hidden");
         appSection.classList.remove("hidden");
@@ -144,13 +140,11 @@ async function checkSession() {
 }
 
 async function refreshAlarmNavIndicator() {
-
     const navLink = document.querySelector('nav.topbar a[href="/logs"]');
     if (!navLink) return;
     try {
         const resp = await apiFetch("/api/logs/alarms/active");
         if (!resp.ok) {
-
             navLink.classList.remove("alarm-active");
             return;
 

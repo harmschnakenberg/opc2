@@ -1,5 +1,5 @@
 use super::{affect_result_to_response, ApiState, CreatedIdResponse};
-use crate::models::ChartConfig;
+use crate::{db::DatabaseManager, models::ChartConfig};
 use axum::{
     extract::{Path, State},
     http::StatusCode,
@@ -17,11 +17,13 @@ pub struct UpsertChartRequest {
     pub default_range_hours: Option<i64>,
 }
 
-fn normalize_range_hours(hours: Option<i64>) -> i64 {
-    hours.unwrap_or(8).clamp(1, 24 * 90)
+const DEFAULT_RANGE_HOURS: i64 = 8;
+
+fn normalize_range_hours(_hours: Option<i64>) -> i64 {
+    DEFAULT_RANGE_HOURS
 }
 
-fn serialize_tag_ids(ids: &[i64]) -> Result<String, Response> {
+fn serialize_tag_ids(ids: &[i64]) -> Result<(String, Vec<i64>), Response> {
     let clean: Vec<i64> = ids.iter().copied().filter(|&id| id > 0).take(12).collect();
     if clean.is_empty() {
         return Err((
@@ -31,8 +33,39 @@ fn serialize_tag_ids(ids: &[i64]) -> Result<String, Response> {
             .into_response());
     }
 
-    serde_json::to_string(&clean)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())
+    let json = serde_json::to_string(&clean)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())?;
+
+    Ok((json, clean))
+}
+
+async fn validate_loggable_tag_ids(db: &DatabaseManager, ids: &[i64]) -> Result<(), Response> {
+    for &id in ids {
+        match db.get_tag_by_id(id).await {
+            Ok(Some(tag)) if tag.log_enabled => {}
+            Ok(Some(_)) => {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    format!(
+                        "Tag mit id={} hat kein aktives Logging und kann nicht in einem Chart verwendet werden.",
+                        id
+                    ),
+                )
+                    .into_response());
+            }
+            Ok(None) => {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    format!("Tag mit id={} existiert nicht.", id),
+                )
+                    .into_response());
+            }
+            Err(e) => {
+                return Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response());
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(super) async fn list_charts(State(state): State<ApiState>) -> Response {
@@ -66,10 +99,13 @@ pub(super) async fn create_chart(
         return (StatusCode::BAD_REQUEST, "Chart-Titel darf nicht leer sein.").into_response();
     }
 
-    let tag_ids_json = match serialize_tag_ids(&payload.tag_ids) {
-        Ok(s) => s,
+    let (tag_ids_json, clean_ids) = match serialize_tag_ids(&payload.tag_ids) {
+        Ok(pair) => pair,
         Err(resp) => return resp,
     };
+    if let Err(resp) = validate_loggable_tag_ids(&state.db, &clean_ids).await {
+        return resp;
+    }
     let range_hours = normalize_range_hours(payload.default_range_hours);
 
     let res = sqlx::query(
@@ -103,10 +139,13 @@ pub(super) async fn update_chart(
         return (StatusCode::BAD_REQUEST, "Chart-Titel darf nicht leer sein.").into_response();
     }
 
-    let tag_ids_json = match serialize_tag_ids(&payload.tag_ids) {
-        Ok(s) => s,
+    let (tag_ids_json, clean_ids) = match serialize_tag_ids(&payload.tag_ids) {
+        Ok(pair) => pair,
         Err(resp) => return resp,
     };
+    if let Err(resp) = validate_loggable_tag_ids(&state.db, &clean_ids).await {
+        return resp;
+    }
     let range_hours = normalize_range_hours(payload.default_range_hours);
 
     let res = sqlx::query(

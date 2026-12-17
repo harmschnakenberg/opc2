@@ -131,7 +131,6 @@ plcForm.addEventListener("submit", async (e) => {
 cancelEditPlcBtn.addEventListener("click", resetPlcForm);
 
 async function onAuthenticated() {
-
     await loadPlcs();
     applyAdminRolePermissions();
 }

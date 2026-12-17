@@ -15,12 +15,12 @@ const filterFrom = document.getElementById("filterFrom");
 const filterTo = document.getElementById("filterTo");
 
 const filterActivePrio = document.getElementById("filterActivePrio");
-const filterActiveUser = document.getElementById("filterActiveUser");
+const filterActiveDesc = document.getElementById("filterActiveDesc");
 const activeAlarmsBody = document.getElementById("activeAlarmsBody");
 const selectAllActive = document.getElementById("selectAllActive");
 
 const filterHistPrio = document.getElementById("filterHistPrio");
-const filterHistDesc = document.getElementById("filterHistDesc");
+//const filterHistDesc = document.getElementById("filterHistDesc");
 const historyAlarmsBody = document.getElementById("historyAlarmsBody");
 
 const filterSpUser = document.getElementById("filterSpUser");
@@ -37,7 +37,7 @@ function toLocalInputValue(ms) {
 function setDefaultLast24Hours() {
     const now = Date.now();
     filterFrom.value = toLocalInputValue(now - 24 * 60 * 60 * 1000);
-    filterTo.value = toLocalInputValue(now);
+    filterTo.value = toLocalInputValue(now + 60 * 60 * 1000); //'now' in die Zukunft vorverlegen, um falsche Zeitbereiche beim Aktualisieren zu vermeiden.
 }
 
 function parseInputMs(inputEl) {
@@ -87,13 +87,15 @@ function setActiveTab(tab) {
 }
 
 async function loadActiveAlarmsTab() {
-    const descQ = filterDesc.value.trim();
+    const topDescQ = filterDesc.value.trim().toLowerCase();
+    const activeDescQ = filterActiveDesc.value.trim().toLowerCase();
+    const combinedDescQ = [topDescQ, activeDescQ].filter(Boolean);
     const prioQ = filterActivePrio.value;
-    const userQ = filterActiveUser.value.trim().toLowerCase();
 
     const params = new URLSearchParams();
     if (prioQ !== "all") params.set("category", prioQ);
-    if (descQ) params.set("name", descQ);
+    const queryName = activeDescQ || filterDesc.value.trim();
+    if (queryName) params.set("name", queryName);
 
     const resp = await apiFetch(`/api/logs/alarms/active?${params.toString()}`);
     if (!resp.ok) {
@@ -103,7 +105,8 @@ async function loadActiveAlarmsTab() {
 
     const list = await resp.json();
     const filtered = (Array.isArray(list) ? list : []).filter((a) => {
-        if (userQ && !(a.ack_username || "").toLowerCase().includes(userQ)) return false;
+        const hay = `${a.tag_name || ""}|${a.message || ""}|${a.node_id || ""}`.toLowerCase();
+        if (combinedDescQ.some((q) => !hay.includes(q))) return false;
         return true;
     });
 
@@ -152,6 +155,7 @@ async function loadHistoryTab() {
     if (fromMs !== null) params.set("from_ms", String(fromMs));
     if (toMs !== null) params.set("to_ms", String(toMs));
 
+    //console.info(`Anfrageparameter: ${params.toString()}`)
     const resp = await apiFetch(`/api/logs/alarms/history?${params.toString()}`);
     if (!resp.ok) {
         showStatus((await resp.text()) || "Historische Einträge konnten nicht geladen werden.", true);
@@ -159,19 +163,54 @@ async function loadHistoryTab() {
     }
 
     const list = await resp.json();
+    // console.warn(list);
+
     const filtered = (Array.isArray(list) ? list : []).filter((row) => {
+        const isAck = row.event_type === "ack";
+        //if (isAck) { return true; } // Test
+
         if (row.category === "alarm_p1" && !allowP1) return false;
         if (row.category === "alarm_p2" && !allowP2) return false;
         if (row.category === "event" && !allowEvent) return false;
 
-        if (prioSel === "1" && row.category !== "alarm_p1") return false;
-        if (prioSel === "2" && row.category !== "alarm_p2") return false;
-        if (prioSel === "event" && row.category !== "event") return false;
+        if (!isAck) {
+            if (prioSel === "1" && row.category !== "alarm_p1") return false;
+            if (prioSel === "2" && row.category !== "alarm_p2") return false;
+            if (prioSel === "event" && row.category !== "event") return false;
+        } else if (prioSel === "event") {
+            return false;
+        }
 
-        const hay = `${row.tag_name || ""} ${row.message || ""}`.toLowerCase();
+        const hay = `${row.tag_name || ""}|${row.message || ""}|${row.category || ""}|${row.event_type || ""}`.toLowerCase();
+        //console.info(hay);
         if (combinedDescQ.some((q) => !hay.includes(q))) return false;
         return true;
     });
+
+    historyAlarmsBody.innerHTML = "";
+    if (filtered.length === 0) {
+        historyAlarmsBody.innerHTML = `<tr><td colspan="4" class="muted">Keine historischen Einträge im gewählten Filter.</td></tr>`;
+        return;
+    }
+
+    const maxRows = 1000;
+    for (const row of filtered.slice(0, maxRows)) {
+        const cls = colorClassForLog(row.category, row.event_type);
+        const tooltip = row.node_id ? `Node-ID: ${row.node_id}` : row.tag_name;
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+            <td class="${cls}">${escapeHtml(formatTs(row.timestamp_ms))}</td>
+            <td class="${cls}">${escapeHtml(formatPriority(row.category))}</td>
+            <td class="${cls}">${escapeHtml(row.username || "–")}</td>
+            <td class="${cls}" title="${escapeHtml(tooltip)}">${escapeHtml(row.tag_name)}</td>
+          `;
+        historyAlarmsBody.appendChild(tr);
+    }
+
+    if (Array.isArray(list) && list.length > maxRows) {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td colspan='4'>${list.length - maxRows} Einträge werden nicht mehr angezeigt.</td>`;
+    }
 }
 
 async function loadSetpointsTab() {
@@ -279,9 +318,9 @@ document.getElementById("reset24hBtn").addEventListener("click", () => {
 
 filterDesc.addEventListener("input", loadCurrentTab);
 filterActivePrio.addEventListener("change", loadActiveAlarmsTab);
-filterActiveUser.addEventListener("input", loadActiveAlarmsTab);
+filterActiveDesc.addEventListener("input", loadActiveAlarmsTab);
 filterHistPrio.addEventListener("change", loadHistoryTab);
-filterHistDesc.addEventListener("input", loadHistoryTab);
+//filterHistDesc.addEventListener("input", loadHistoryTab);
 filterSpUser.addEventListener("input", loadSetpointsTab);
 document.getElementById("catP1").addEventListener("change", loadHistoryTab);
 document.getElementById("catP2").addEventListener("change", loadHistoryTab);

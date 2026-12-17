@@ -4,7 +4,7 @@ use crate::{
     models::{LogCategory, TagConfig, UserRole, ValueKind},
 };
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     Json,
@@ -59,6 +59,12 @@ pub struct UpdateTagRequest {
     pub min_write_role: Option<String>,
     /// Optionale Protokoll-Kategorie (`none`, `alarm_p1`, `alarm_p2`, `event`).
     pub log_category: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct TagListQuery {
+    #[serde(default)]
+    pub log_only: bool,
 }
 
 /// Normalisiert eine optionale Einheit (`None` bei leerem oder reinem Whitespace-String).
@@ -135,12 +141,19 @@ async fn ensure_plc_exists(db: &DatabaseManager, plc_id: i64) -> Result<bool, Re
     }
 }
 
-/// Listet alle Tags einer SPS auf.
+/// Listet alle Tags einer SPS auf (optional nur geloggte Tags via `?log_only=true`).
 pub(super) async fn list_tags_for_plc(
     State(state): State<ApiState>,
     Path(plc_id): Path<i64>,
+    Query(query): Query<TagListQuery>,
 ) -> Response {
-    match state.db.get_tags_for_plc(plc_id).await {
+    let res = if query.log_only {
+        state.db.get_loggable_tags_for_plc(plc_id).await
+    } else {
+        state.db.get_tags_for_plc(plc_id).await
+    };
+
+    match res {
         Ok(tags) => Json::<Vec<TagConfig>>(tags).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }

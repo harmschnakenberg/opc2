@@ -5,8 +5,11 @@ const chartFormTitle = document.getElementById("chartFormTitle");
 const cancelEditChartBtn = document.getElementById("cancelEditChartBtn");
 const chartTagPicker = document.getElementById("chartTagPicker");
 
+const DEFAULT_CHART_RANGE_HOURS = 8;
+
 let availableTags = []; // [{ id, name, data_type, plcName }]
-let tagNameById = {};
+let tagById = {};
+let selectedTagOrder = []; // [tagId, ...] – Reihenfolge bestimmt Z-Ebene (hinten = oben)
 
 function applyAdminRolePermissions() {
     const isAdmin = window.currentUserRole === "admin";
@@ -41,34 +44,110 @@ async function loadAvailableTags() {
     const map = {};
 
     for (const plc of plcs) {
-        const tResp = await apiFetch(`/api/plcs/${plc.id}/tags`);
+        const tResp = await apiFetch(`/api/plcs/${plc.id}/tags?log_only=true`);
         if (!tResp.ok) continue;
         const tags = await tResp.json();
         for (const t of tags) {
-            collected.push({ ...t, plcName: plc.name });
-            map[t.id] = t.name;
+            const enriched = { ...t, plcName: plc.name };
+            collected.push(enriched);
+            map[Number(t.id)] = enriched;
         }
     }
     availableTags = collected;
-    tagNameById = map;
+    tagById = map;
     renderTagPicker([]);
 }
 
-function renderTagPicker(selectedIds) {
-    const selectedSet = new Set((selectedIds || []).map(Number));
+function moveSelectedTag(index, delta) {
+    const target = index + delta;
+    if (index < 0 || index >= selectedTagOrder.length) return;
+    if (target < 0 || target >= selectedTagOrder.length) return;
+    const copy = [...selectedTagOrder];
+    const [item] = copy.splice(index, 1);
+    copy.splice(target, 0, item);
+    renderTagPicker(copy);
+}
+
+function renderTagPicker(orderedIds) {
+    const validIds = (Array.isArray(orderedIds) ? orderedIds : [])
+        .map(Number)
+        .filter((id) => Number.isFinite(id) && Boolean(tagById[id]));
+    selectedTagOrder = [...new Set(validIds)];
+    const selectedSet = new Set(selectedTagOrder);
+
     chartTagPicker.innerHTML = "";
     if (availableTags.length === 0) {
-        chartTagPicker.innerHTML = `<span class="muted">Keine Tags konfiguriert.</span>`;
+        chartTagPicker.innerHTML = `<span class="muted">Keine Tags mit aktivem Logging konfiguriert.</span>`;
         return;
     }
+
+    // 1. Ausgewählte Tags in ihrer Z-Reihenfolge (1 = unterste Kurve, N = oberste Kurve)
+    if (selectedTagOrder.length > 0) {
+        const orderBox = document.createElement("div");
+        orderBox.style.cssText = "margin-bottom:0.65rem; padding:0.5rem; border:1px solid var(--border); border-radius:6px;";
+        const title = document.createElement("div");
+        title.className = "muted";
+        title.style.marginBottom = "0.35rem";
+        title.textContent = "Reihenfolge der Kurven (unten → oben im Chart):";
+        orderBox.appendChild(title);
+
+        selectedTagOrder.forEach((id, idx) => {
+            const t = tagById[id];
+            const row = document.createElement("div");
+            row.style.cssText = "display:flex; justify-content:space-between; align-items:center; gap:0.5rem; padding:0.2rem 0;";
+
+            const info = document.createElement("span");
+            info.innerHTML = `<strong>${idx + 1}. ${escapeHtml(t.name)}</strong> <span class="muted">(${escapeHtml(t.plcName)} · ${escapeHtml(t.data_type)})</span>`;
+
+            const btns = document.createElement("span");
+            btns.className = "actions";
+
+            const upBtn = document.createElement("button");
+            upBtn.type = "button";
+            upBtn.className = "secondary small";
+            upBtn.textContent = "↑";
+            upBtn.title = "Nach hinten / weiter unten legen";
+            upBtn.disabled = idx === 0;
+            upBtn.addEventListener("click", () => moveSelectedTag(idx, -1));
+
+            const downBtn = document.createElement("button");
+            downBtn.type = "button";
+            downBtn.className = "secondary small";
+            downBtn.textContent = "↓";
+            downBtn.title = "Nach vorn / weiter oben legen";
+            downBtn.disabled = idx === selectedTagOrder.length - 1;
+            downBtn.addEventListener("click", () => moveSelectedTag(idx, 1));
+
+            btns.appendChild(upBtn);
+            btns.appendChild(downBtn);
+            row.appendChild(info);
+            row.appendChild(btns);
+            orderBox.appendChild(row);
+        });
+
+        chartTagPicker.appendChild(orderBox);
+    }
+
+    // 2. Checkbox-Auswahl für alle verfügbaren Tags
     for (const t of availableTags) {
+        const idNum = Number(t.id);
         const lbl = document.createElement("label");
         lbl.style.cssText = "display:flex; align-items:center; gap:0.5rem; padding:0.25rem 0; color:var(--text); cursor:pointer;";
         const cb = document.createElement("input");
         cb.type = "checkbox";
-        cb.value = String(t.id);
-        cb.checked = selectedSet.has(Number(t.id));
+        cb.value = String(idNum);
+        cb.checked = selectedSet.has(idNum);
         cb.style.cssText = "width:auto; margin:0;";
+        cb.addEventListener("change", () => {
+            const next = [...selectedTagOrder];
+            if (cb.checked) {
+                if (!next.includes(idNum)) next.push(idNum);
+            } else {
+                const pos = next.indexOf(idNum);
+                if (pos !== -1) next.splice(pos, 1);
+            }
+            renderTagPicker(next);
+        });
         lbl.appendChild(cb);
         const span = document.createElement("span");
         span.innerHTML = `<strong>${escapeHtml(t.name)}</strong> <span class="muted">(${escapeHtml(t.plcName)} · ${escapeHtml(t.data_type)})</span>`;
@@ -78,15 +157,12 @@ function renderTagPicker(selectedIds) {
 }
 
 function getSelectedChartTagIds() {
-    return [...chartTagPicker.querySelectorAll('input[type="checkbox"]:checked')].map((cb) =>
-        parseInt(cb.value, 10)
-    );
+    return [...selectedTagOrder];
 }
 
 function resetChartForm() {
     chartForm.reset();
     editChartId.value = "";
-    document.getElementById("chartDefaultHours").value = "8";
     chartFormTitle.textContent = "Neues Chart anlegen";
     cancelEditChartBtn.classList.add("hidden");
     renderTagPicker([]);
@@ -98,7 +174,6 @@ function startEditChart(c) {
     let ids = [];
     try { ids = JSON.parse(c.tag_ids_json); } catch (_) { }
     renderTagPicker(Array.isArray(ids) ? ids : []);
-    document.getElementById("chartDefaultHours").value = c.default_range_hours;
     chartFormTitle.textContent = `Chart #${c.id} bearbeiten`;
     cancelEditChartBtn.classList.remove("hidden");
 }
@@ -121,7 +196,7 @@ async function loadCharts() {
             <td>${c.id}</td>
             <td>${escapeHtml(c.title)}</td>
             <td><code>${escapeHtml(c.tag_ids_json)}</code></td>
-            <td>${c.default_range_hours} h</td>
+            <td>${DEFAULT_CHART_RANGE_HOURS} h</td>
             <td><a href="/chart/${c.id}"><code>/chart/${c.id}</code></a></td>
             <td class="actions">
               <button class="secondary small" data-edit="${c.id}" type="button">Bearbeiten</button>
@@ -159,7 +234,7 @@ chartForm.addEventListener("submit", async (e) => {
     const payload = {
         title: document.getElementById("chartTitle").value.trim(),
         tag_ids: tagIds,
-        default_range_hours: parseInt(document.getElementById("chartDefaultHours").value, 10),
+        default_range_hours: DEFAULT_CHART_RANGE_HOURS,
     };
     const id = editChartId.value;
     const resp = id
@@ -182,5 +257,5 @@ async function onAuthenticated() {
     await loadAvailableTags();
     await loadCharts();
     applyAdminRolePermissions();
-    applyChartDashboardRolePermissions()
+    applyChartDashboardRolePermissions();
 }

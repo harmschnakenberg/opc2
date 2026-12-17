@@ -173,21 +173,19 @@ impl DatabaseManager {
                                         category: cat_str.clone(),
                                         event_type: "came".to_string(),
                                         username: None,
-                                        message: format!("Alarm '{}' gekommen (TRUE)", tag.name),
+                                        message: format!("{}", tag.log_category),
                                     },
                                 );
 
                                 if let Some(store) = notifications {
-                                    let severity = if tag.log_category == LogCategory::AlarmP1 {
-                                        MessageSeverity::Error
+                                    let severity = if tag.log_category == LogCategory::AlarmP1
+                                        || tag.log_category == LogCategory::AlarmP2
+                                    {
+                                        MessageSeverity::Alarm
                                     } else {
                                         MessageSeverity::Warning
                                     };
-                                    let title = if tag.log_category == LogCategory::AlarmP1 {
-                                        format!("Alarm Prio 1: {}", tag.name)
-                                    } else {
-                                        format!("Alarm Prio 2: {}", tag.name)
-                                    };
+                                    let title = format!("{}", tag.log_category);
                                     let _ = store
                                         .push(
                                             Some(tag.plc_id),
@@ -195,11 +193,8 @@ impl DatabaseManager {
                                             NotificationKind::AlarmTriggered,
                                             severity,
                                             title,
-                                            format!(
-                                                "Tag '{}' ({}) ist auf TRUE gewechselt.",
-                                                tag.name, tag.node_id
-                                            ),
-                                            "Unter Alarme prüfen und bei Bedarf quittieren.",
+                                            format!("'{}'", tag.name),
+                                            format!("NodeId {}", tag.node_id),
                                         )
                                         .await;
                                 }
@@ -218,10 +213,7 @@ impl DatabaseManager {
                                             category: cat_str,
                                             event_type: "went".to_string(),
                                             username: None,
-                                            message: format!(
-                                                "Alarm '{}' gegangen (FALSE)",
-                                                tag.name
-                                            ),
+                                            message: format!("'{}' gegangen", tag.name),
                                         },
                                     );
                                 }
@@ -241,7 +233,7 @@ impl DatabaseManager {
                                     category: LogCategory::Event.as_db_str().to_string(),
                                     event_type: "event".to_string(),
                                     username: None,
-                                    message: format!("Ereignis '{}' ausgelöst", tag.name),
+                                    message: format!("'{}' ausgelöst", tag.name),
                                 });
                         }
                     }
