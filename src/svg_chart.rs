@@ -380,7 +380,7 @@ impl SvgChartGenerator {
             let y_high = lane_top + 4.0;
             let y_mid = (y_low + y_high) * 0.5;
             //let safe_label = Self::escape_xml(&series.label);
-            let safe_label = ""; //kein label
+            let safe_label = "&#11044;"; //Symbol statt Label
             let safe_color = Self::escape_xml(series.color);
 
             let mut path_data = String::with_capacity(series.points.len() * 20);
@@ -399,7 +399,7 @@ impl SvgChartGenerator {
             let _ = write!(
                 out,
                 r##"<rect x="{x_left:.1}" y="{lane_top:.1}" width="{plot_w:.1}" height="{lane_h:.1}" fill="#181825" rx="2" />
-                   <text x="{label_x:.1}" y="{y_mid:.1}" dominant-baseline="middle" text-anchor="end" fill="#a6adc8" font-family="monospace" font-size="10">{safe_label}</text>
+                   <text x="{label_x:.1}" y="{y_mid:.1}" dominant-baseline="middle" text-anchor="end" fill="{safe_color}" font-family="monospace" font-size="10">{safe_label}</text>
                    <path d="{path_data}" fill="none" stroke="{safe_color}" stroke-width="1.6" />"##,
                 x_left = layout.left_pad,
                 plot_w = layout.plot_w,

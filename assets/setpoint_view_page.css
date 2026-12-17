@@ -1,0 +1,118 @@
+.sp-grid {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.sp-grid th,
+.sp-grid td {
+    padding: 0.7rem 0.65rem;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    vertical-align: middle;
+}
+
+.sp-grid th {
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+
+.actual-box {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.35rem;
+    background: #0b1220;
+    color: #f8fafc;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.45rem 0.7rem;
+    font-family: monospace;
+    font-size: 1rem;
+    font-weight: 700;
+    min-width: 120px;
+}
+
+.setpoint-box {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    background: #f8fafc;
+    color: #0f172a;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 0.25rem 0.6rem;
+}
+
+.setpoint-box.locked {
+    background: #cbd5e1;
+    opacity: 0.75;
+}
+
+.setpoint-box input {
+    width: 110px;
+    border: 0;
+    background: transparent;
+    color: #0f172a;
+    font-family: monospace;
+    font-size: 1rem;
+    font-weight: 700;
+    padding: 0.2rem;
+    outline: none;
+}
+
+.setpoint-unit {
+    color: #0f172a;
+    font-family: monospace;
+    font-size: 0.92rem;
+    font-weight: 600;
+    user-select: none;
+}
+
+.msg {
+    padding: 0.65rem 0.9rem;
+    border-radius: 8px;
+    margin-bottom: 1rem;
+    display: none;
+    font-size: 0.9rem;
+}
+
+.msg.ok {
+    display: block;
+    background: rgba(34, 197, 94, 0.15);
+    border: 1px solid var(--ok);
+    color: #86efac;
+}
+
+.msg.err {
+    display: block;
+    background: rgba(239, 68, 68, 0.15);
+    border: 1px solid var(--danger);
+    color: #fca5a5;
+}
+
+.tooltip {
+    position: relative;
+    display: inline-block;
+    cursor: pointer;
+}
+
+.tooltip .tooltiptext {
+    visibility: hidden;
+    width: 120px;
+    background-color: #555;
+    color: #fff;
+    text-align: center;
+    padding: 5px 0;
+    border-radius: 6px;
+    position: absolute;
+    z-index: 1;
+    bottom: 125%;
+    left: 50%;
+    margin-left: -60px;
+    opacity: 0;
+    transition: opacity 0.3s;
+}
+
+.tooltip:hover .tooltiptext {
+    visibility: visible;
+    opacity: 1;
+}

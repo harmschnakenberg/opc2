@@ -5,86 +5,6 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Dashboards – Übersicht</title>
-    <style>
-        :root {
-            --bg: #0f172a;
-            --panel: #1e293b;
-            --panel-2: #162033;
-            --text: #f1f5f9;
-            --muted: #94a3b8;
-            --border: #334155;
-            --accent: #38bdf8;
-        }
-
-        * {
-            box-sizing: border-box;
-        }
-
-        body {
-            margin: 0;
-            font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-            background: var(--bg);
-            color: var(--text);
-        }
-
-        .wrap {
-            max-width: 1120px;
-            margin: 1.5rem auto 3rem;
-            padding: 0 1rem;
-        }
-
-        header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 1rem;
-            margin-bottom: 1.25rem;
-        }
-
-        .grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-            gap: 1rem;
-        }
-
-        .card {
-            background: var(--panel);
-            border: 1px solid var(--border);
-            border-radius: 10px;
-            padding: 1rem;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-            gap: 0.75rem;
-        }
-
-        .card h2 {
-            margin: 0;
-            font-size: 1.05rem;
-        }
-
-        .muted {
-            color: var(--muted);
-            font-size: 0.86rem;
-        }
-
-        a.btn {
-            display: inline-block;
-            background: var(--accent);
-            color: #082f49;
-            text-decoration: none;
-            padding: 0.45rem 0.8rem;
-            border-radius: 6px;
-            font-weight: 600;
-            font-size: 0.9rem;
-        }
-
-        a.btn.secondary {
-            background: #334155;
-            color: var(--text);
-        }
-    </style>
 </head>
 
 <body>
@@ -95,7 +15,7 @@
                 <div class="muted">Auswahl eines Grid-Dashboards</div>
             </div>
             <div style="display:flex; gap:0.5rem;">
-                <a class="btn secondary" href="/chart/">Charts</a>
+                <a class="btn secondary" href="/chart">Charts</a>
                 <a class="btn secondary" href="/admin/dashboards">Admin / Konfiguration</a>
             </div>
         </header>
@@ -103,47 +23,6 @@
             <div class="muted">Lade Dashboards...</div>
         </div>
     </div>
-
-    <script>
-        const dashboardsGrid = document.getElementById("dashboardsGrid");
-
-        (async function init() {
-            const resp = await fetch("/api/dashboards", { credentials: "same-origin" });
-            if (resp.status === 401) {
-                window.location.href = "/admin";
-                return;
-            }
-            if (!resp.ok) {
-                dashboardsGrid.innerHTML = `<div class="muted">Dashboards konnten nicht geladen werden (${resp.status}).</div>`;
-                return;
-            }
-            const list = await resp.json();
-            dashboardsGrid.innerHTML = "";
-            if (!Array.isArray(list) || list.length === 0) {
-                dashboardsGrid.innerHTML = `<div class="muted">Noch keine Dashboards konfiguriert.</div>`;
-                return;
-            }
-            for (const d of list) {
-                let count = 0;
-                try {
-                    const arr = JSON.parse(d.widgets_json);
-                    if (Array.isArray(arr)) count = arr.length;
-                } catch (_) { }
-                const card = document.createElement("div");
-                card.className = "card";
-                card.innerHTML = `
-          <div>
-            <h2>${d.title}</h2>
-            <div class="muted">Dashboard #${d.id} · ${count} Widget(s)</div>
-          </div>
-          <div>
-            <a class="btn" href="/dashboard/${d.id}">Dashboard öffnen</a>
-          </div>
-        `;
-                dashboardsGrid.appendChild(card);
-            }
-        })();
-    </script>
 </body>
 
 </html>

@@ -12,6 +12,7 @@ pub(crate) fn render_admin_page(
     active_nav: &str,
     main_html: &str,
     page_script: &str,
+    page_css: &str,
 ) -> Html<String> {
     let nav_items = [
         ("/admin", "Übersicht", "overview"),
@@ -45,7 +46,8 @@ pub(crate) fn render_admin_page(
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{page_title} – Kreutzträger</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />  
-  <style>{css}</style>
+  <style>{css}
+{page_css}</style>
 </head>
 <body>
   <div class="container">
@@ -106,8 +108,36 @@ pub(crate) fn render_admin_page(
     Html(html)
 }
 
+pub(crate) fn with_page_css(mut html: String, css_chunks: &[&str]) -> String {
+    if css_chunks.is_empty() {
+        return html;
+    }
+    let combined = css_chunks.join("\n");
+    let style_tag = format!("<style>\n{combined}\n</style>");
+    if let Some(pos) = html.rfind("</head>") {
+        html.insert_str(pos, &style_tag);
+    } else if let Some(pos) = html.rfind("</body>") {
+        html.insert_str(pos, &style_tag);
+    } else {
+        html.push_str(&style_tag);
+    }
+    html
+}
+
+pub(crate) fn with_page_script(mut html: String, script: &str) -> String {
+    if script.trim().is_empty() {
+        return html;
+    }
+    let script_tag = format!("<script>\n{script}\n</script>");
+    if let Some(pos) = html.rfind("</body>") {
+        html.insert_str(pos, &script_tag);
+    } else {
+        html.push_str(&script_tag);
+    }
+    html
+}
+
 pub(crate) fn with_live_notification_listener(mut html: String) -> Html<String> {
-    let css: &str = include_str!("../../assets/render_admin_page.css");
     let script: &str = r##"
   (async () => {
       const authResponse = await fetch("/api/auth/me", { credentials: "same-origin" });
@@ -144,69 +174,9 @@ pub(crate) fn with_live_notification_listener(mut html: String) -> Html<String> 
         }
       });
     })().catch((error) => console.error("Benachrichtigungskanal konnte nicht gestartet werden:", error));
- 
     "##;
 
-    let html_part: String = format!("<style>{}</style><script>{}</script>", css, script);
-    //     let listener = r##"
-    //   <style>
-    //     .notification-toast {
-    //       display: none;
-    //       position: fixed;
-    //       top: 1rem;
-    //       right: 1rem;
-    //       z-index: 1100;
-    //       width: min(420px, calc(100vw - 2rem));
-    //       padding: 1rem;
-    //       border: 1px solid #ef4444;
-    //       border-radius: 8px;
-    //       background: #1e293b;
-    //       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-    //       color: #fca5a5;
-    //       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-    //     }
-    //     .notification-toast.visible { display: block; }
-    //     .notification-toast-header { display: flex; justify-content: space-between; gap: 1rem; }
-    //   </style>
-    //   <script>
-    //     (async () => {
-    //       const authResponse = await fetch("/api/auth/me", { credentials: "same-origin" });
-    //       if (!authResponse.ok) return;
-
-    //       const toast = document.createElement("aside");
-    //       toast.className = "notification-toast";
-    //       toast.setAttribute("role", "alert");
-    //       toast.setAttribute("aria-live", "assertive");
-    //       toast.innerHTML = `
-    //         <div class="notification-toast-header">
-    //           <strong></strong>
-    //           <button type="button" aria-label="Benachrichtigung schließen">×</button>
-    //         </div>
-    //         <div></div>
-    //       `;
-    //       const message = toast.querySelector("strong");
-    //       const actionHint = toast.querySelector("div:last-child");
-    //       toast.querySelector("button").addEventListener("click", () => toast.classList.remove("visible"));
-    //       document.body.appendChild(toast);
-
-    //       const stream = new EventSource("/api/notifications/stream");
-    //       stream.addEventListener("notification", (event) => {
-    //         try {
-    //           const notification = JSON.parse(event.data);
-    //           if (notification.kind !== "server_unreachable" && notification.kind !== "alarm_triggered") return;
-    //           const titlePrefix = notification.title ? `${notification.title}: ` : "";
-    //           const msgText = typeof notification.message === "string" ? notification.message : "";
-    //           message.textContent = `${titlePrefix}${msgText}`.trim();
-    //           actionHint.textContent = typeof notification.action_hint === "string" ? notification.action_hint : "";
-    //           toast.classList.add("visible");
-    //         } catch (error) {
-    //           console.error("Systembenachrichtigung konnte nicht verarbeitet werden:", error);
-    //         }
-    //       });
-    //     })().catch((error) => console.error("Benachrichtigungskanal konnte nicht gestartet werden:", error));
-    //   </script>
-    // "##;
-
+    let html_part: String = format!("<script>{}</script>", script);
     let body_close = html
         .rfind("</body>")
         .expect("UI page template must contain a closing body tag");

@@ -1,0 +1,24 @@
+.log-clr-came {
+    color: #ef4444;
+    font-weight: 600;
+}
+
+.log-clr-ack {
+    color: #3b82f6;
+    font-weight: 600;
+}
+
+.log-clr-went {
+    color: #22c55e;
+    font-weight: 600;
+}
+
+.log-clr-event {
+    color: #eab308;
+    font-weight: 600;
+}
+
+.log-clr-setpoint {
+    color: #e2e8f0;
+    font-weight: 600;
+}
