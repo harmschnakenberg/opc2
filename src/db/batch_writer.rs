@@ -3,17 +3,55 @@ use crate::models::{
     AlarmEventLogEntry, DataPoint, LogCategory, SetpointChangeLogEntry, TagConfig,
 };
 use crate::notifications::{MessageSeverity, NotificationKind, NotificationStore};
-use anyhow::Result;
+use anyhow::{Context, Result};
 use chrono::{DateTime, NaiveDate, Utc};
 use sqlx::SqlitePool;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::mpsc;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 const BUFFER_CAPACITY: usize = 2000;
 const FLUSH_THRESHOLD: usize = 1000;
 const FLUSH_INTERVAL_MS: u64 = 500;
+const WRITE_RETRY_BASE_MS: u64 = 500;
+const WRITE_RETRY_MAX_MS: u64 = 30_000;
+const SHUTDOWN_FLUSH_TIMEOUT_SECS: u64 = 3;
+
+struct PendingWriteBatch {
+    measurements_by_date: HashMap<NaiveDate, Vec<(i64, i64, f64)>>,
+    alarm_event_by_date: HashMap<NaiveDate, Vec<AlarmEventLogEntry>>,
+    setpoint_change_by_date: HashMap<NaiveDate, Vec<SetpointChangeLogEntry>>,
+    retry_attempts: u32,
+    next_retry_at: Instant,
+}
+
+impl PendingWriteBatch {
+    fn is_empty(&self) -> bool {
+        self.measurements_by_date.is_empty()
+            && self.alarm_event_by_date.is_empty()
+            && self.setpoint_change_by_date.is_empty()
+    }
+
+    fn row_count(&self) -> usize {
+        self.measurements_by_date
+            .values()
+            .map(Vec::len)
+            .sum::<usize>()
+            + self
+                .alarm_event_by_date
+                .values()
+                .map(Vec::len)
+                .sum::<usize>()
+            + self
+                .setpoint_change_by_date
+                .values()
+                .map(Vec::len)
+                .sum::<usize>()
+    }
+}
 
 /// Merkt sich pro Sollwert-Tag eine kürzlich über die UI vorgenommene Änderung,
 /// damit der nachfolgende OPC-UA-Echo-Wert mit dem eingeloggten Benutzer verknüpft werden kann.
@@ -33,40 +71,38 @@ impl DatabaseManager {
         }
     }
 
-    async fn get_tag_write_rules(&self) -> HashMap<i64, (f64, bool)> {
+    async fn get_tag_write_rules(&self) -> Result<HashMap<i64, (f64, bool)>> {
         let rows =
             sqlx::query_as::<_, (i64, f64, bool)>("SELECT id, deadband, log_enabled FROM tags")
                 .fetch_all(&self.config_pool)
-                .await;
+                .await
+                .context("Schreibregeln für Tags konnten nicht geladen werden")?;
 
-        match rows {
-            Ok(list) => list
-                .into_iter()
-                .map(|(id, db_val, log_enabled)| {
-                    (id, (Self::sanitize_deadband(db_val), log_enabled))
-                })
-                .collect(),
-            Err(_) => HashMap::new(),
-        }
+        Ok(rows
+            .into_iter()
+            .map(|(id, db_val, log_enabled)| (id, (Self::sanitize_deadband(db_val), log_enabled)))
+            .collect())
     }
 
-    async fn load_tags_map(&self) -> HashMap<i64, TagConfig> {
-        sqlx::query_as::<_, TagConfig>("SELECT * FROM tags")
+    async fn load_tags_map(&self) -> Result<HashMap<i64, TagConfig>> {
+        Ok(sqlx::query_as::<_, TagConfig>("SELECT * FROM tags")
             .fetch_all(&self.config_pool)
             .await
-            .unwrap_or_default()
+            .context("Tag-Konfigurationen konnten nicht geladen werden")?
             .into_iter()
             .map(|t| (t.id, t))
-            .collect()
+            .collect())
     }
 
-    async fn load_setpoint_tag_ids(&self) -> HashSet<i64> {
-        sqlx::query_scalar::<_, i64>("SELECT DISTINCT setpoint_tag_id FROM setpoint_items")
-            .fetch_all(&self.config_pool)
-            .await
-            .unwrap_or_default()
-            .into_iter()
-            .collect()
+    async fn load_setpoint_tag_ids(&self) -> Result<HashSet<i64>> {
+        Ok(
+            sqlx::query_scalar::<_, i64>("SELECT DISTINCT setpoint_tag_id FROM setpoint_items")
+                .fetch_all(&self.config_pool)
+                .await
+                .context("Sollwert-Tag-IDs konnten nicht geladen werden")?
+                .into_iter()
+                .collect(),
+        )
     }
 
     /// Registriert eine UI-Sollwertänderung, damit ein eingehender Wertwechsel den Benutzer erfasst.
@@ -329,6 +365,8 @@ impl DatabaseManager {
         notifications: Option<&Arc<NotificationStore>>,
     ) {
         let mut buffer: Vec<DataPoint> = Vec::with_capacity(BUFFER_CAPACITY);
+        let mut pending_write_batch = None;
+        let mut consecutive_flush_errors = 0_u32;
         let mut interval =
             tokio::time::interval(tokio::time::Duration::from_millis(FLUSH_INTERVAL_MS));
 
@@ -338,54 +376,132 @@ impl DatabaseManager {
                     while let Ok(dp) = rx.try_recv() {
                         buffer.push(dp);
                     }
-                    if !buffer.is_empty() {
-                        self.flush_buffer(&mut buffer, notifications).await;
-                    }
+                    self.flush_on_shutdown(
+                        &mut buffer,
+                        &mut pending_write_batch,
+                        notifications,
+                        &mut consecutive_flush_errors,
+                    ).await;
                     break;
                 }
-                msg = rx.recv() => {
+                msg = rx.recv(), if buffer.len() < FLUSH_THRESHOLD && pending_write_batch.is_none() => {
                     match msg {
                         Some(dp) => {
                             buffer.push(dp);
                             if buffer.len() >= FLUSH_THRESHOLD {
-                                self.flush_buffer(&mut buffer, notifications).await;
+                                self.flush_and_report(
+                                    &mut buffer,
+                                    &mut pending_write_batch,
+                                    notifications,
+                                    &mut consecutive_flush_errors,
+                                ).await;
                             }
                         }
                         None => {
-                            if !buffer.is_empty() {
-                                self.flush_buffer(&mut buffer, notifications).await;
-                            }
+                            self.flush_on_shutdown(
+                                &mut buffer,
+                                &mut pending_write_batch,
+                                notifications,
+                                &mut consecutive_flush_errors,
+                            ).await;
                             break;
                         }
                     }
                 }
+                _ = async {}, if rx.is_closed() => {
+                    while let Ok(dp) = rx.try_recv() {
+                        buffer.push(dp);
+                    }
+                    self.flush_on_shutdown(
+                        &mut buffer,
+                        &mut pending_write_batch,
+                        notifications,
+                        &mut consecutive_flush_errors,
+                    ).await;
+                    break;
+                }
                 _ = interval.tick() => {
-                    if !buffer.is_empty() {
-                        self.flush_buffer(&mut buffer, notifications).await;
+                    if !buffer.is_empty() || pending_write_batch.is_some() {
+                        self.flush_and_report(
+                            &mut buffer,
+                            &mut pending_write_batch,
+                            notifications,
+                            &mut consecutive_flush_errors,
+                        ).await;
                     }
                 }
             }
         }
     }
 
-    fn extract_distinct_dates(buffer: &[DataPoint]) -> Vec<NaiveDate> {
-        let mut dates = Vec::new();
-        for dp in buffer {
-            if let Some(dt) = DateTime::from_timestamp_millis(dp.timestamp_ms) {
-                let date = dt.date_naive();
-                if !dates.contains(&date) {
-                    dates.push(date);
+    async fn flush_on_shutdown(
+        &self,
+        buffer: &mut Vec<DataPoint>,
+        pending_write_batch: &mut Option<PendingWriteBatch>,
+        notifications: Option<&Arc<NotificationStore>>,
+        consecutive_errors: &mut u32,
+    ) {
+        let deadline = Instant::now() + Duration::from_secs(SHUTDOWN_FLUSH_TIMEOUT_SECS);
+        while !buffer.is_empty() || pending_write_batch.is_some() {
+            self.flush_and_report(
+                buffer,
+                pending_write_batch,
+                notifications,
+                consecutive_errors,
+            )
+            .await;
+
+            if buffer.is_empty() && pending_write_batch.is_none() {
+                break;
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                break;
+            }
+            let retry_delay = pending_write_batch
+                .as_ref()
+                .map(|batch| batch.next_retry_at.saturating_duration_since(now))
+                .unwrap_or(Duration::from_millis(FLUSH_INTERVAL_MS));
+            tokio::time::sleep(retry_delay.min(deadline.saturating_duration_since(now))).await;
+        }
+        Self::report_unflushed(buffer, pending_write_batch);
+    }
+
+    async fn flush_and_report(
+        &self,
+        buffer: &mut Vec<DataPoint>,
+        pending_write_batch: &mut Option<PendingWriteBatch>,
+        notifications: Option<&Arc<NotificationStore>>,
+        consecutive_errors: &mut u32,
+    ) {
+        match self
+            .flush_buffer(buffer, pending_write_batch, notifications)
+            .await
+        {
+            Ok(()) => *consecutive_errors = 0,
+            Err(err) => {
+                *consecutive_errors = consecutive_errors.saturating_add(1);
+                if *consecutive_errors == 1 || (*consecutive_errors).is_multiple_of(10) {
+                    tracing::error!(
+                        "Batch-Daten konnten nicht vorbereitet werden; {} Messpunkte bleiben im Puffer: {err:#}",
+                        buffer.len()
+                    );
                 }
             }
         }
-        dates
     }
 
-    async fn ensure_pools_for_buffer(&self, buffer: &[DataPoint]) {
-        for date in Self::extract_distinct_dates(buffer) {
-            if let Ok(pool) = self.get_daily_pool(date).await {
-                let _ = self.ensure_daily_log_schema(&pool).await;
-            }
+    fn report_unflushed(buffer: &[DataPoint], pending_write_batch: &Option<PendingWriteBatch>) {
+        let pending_rows = pending_write_batch
+            .as_ref()
+            .map(PendingWriteBatch::row_count)
+            .unwrap_or(0);
+        if !buffer.is_empty() || pending_rows > 0 {
+            tracing::error!(
+                "Batch-Writer beendet mit {} ungepufferten Messpunkten und {} noch nicht gespeicherten Datenbankzeilen",
+                buffer.len(),
+                pending_rows
+            );
         }
     }
 
@@ -483,39 +599,248 @@ impl DatabaseManager {
     async fn flush_buffer(
         &self,
         buffer: &mut Vec<DataPoint>,
+        pending_write_batch: &mut Option<PendingWriteBatch>,
         notifications: Option<&Arc<NotificationStore>>,
-    ) {
+    ) -> Result<()> {
+        if pending_write_batch.is_some() {
+            self.retry_pending_write_batch(pending_write_batch).await;
+            if pending_write_batch.is_some() {
+                return Ok(());
+            }
+        }
         if buffer.is_empty() {
-            return;
+            return Ok(());
         }
 
         buffer.sort_by_key(|dp| dp.timestamp_ms);
-        self.ensure_pools_for_buffer(buffer).await;
-
-        let rules = self.get_tag_write_rules().await;
-        let tags_map = self.load_tags_map().await;
-        let sp_tag_ids = self.load_setpoint_tag_ids().await;
+        let rules = self.get_tag_write_rules().await?;
+        let tags_map = self.load_tags_map().await?;
+        let sp_tag_ids = self.load_setpoint_tag_ids().await?;
 
         let (meas_by_date, alarm_event_by_date, sp_by_date) = self
             .process_buffer(buffer, &rules, &tags_map, &sp_tag_ids, notifications)
             .await;
 
-        for (date, rows) in meas_by_date {
-            if let Ok(pool) = self.get_daily_pool(date).await {
-                let _ = self.write_rows_to_pool(&pool, &rows, false).await;
+        let batch = PendingWriteBatch {
+            measurements_by_date: meas_by_date,
+            alarm_event_by_date,
+            setpoint_change_by_date: sp_by_date,
+            retry_attempts: 0,
+            next_retry_at: Instant::now(),
+        };
+        if !batch.is_empty() {
+            *pending_write_batch = Some(batch);
+        }
+
+        self.retry_pending_write_batch(pending_write_batch).await;
+        Ok(())
+    }
+
+    async fn retry_pending_write_batch(&self, pending_write_batch: &mut Option<PendingWriteBatch>) {
+        let Some(mut batch) = pending_write_batch.take() else {
+            return;
+        };
+        if batch.next_retry_at > Instant::now() {
+            *pending_write_batch = Some(batch);
+            return;
+        }
+
+        let mut errors = Vec::new();
+        let measurement_dates: Vec<_> = batch.measurements_by_date.keys().copied().collect();
+        for date in measurement_dates {
+            let result = match self.get_daily_pool(date).await {
+                Ok(pool) => match batch.measurements_by_date.get(&date) {
+                    Some(rows) => self.write_rows_to_pool(&pool, rows, false).await,
+                    None => continue,
+                },
+                Err(err) => Err(err),
+            };
+            match result {
+                Ok(()) => {
+                    batch.measurements_by_date.remove(&date);
+                }
+                Err(err) => errors.push(format!("Messwerte für {date}: {err:#}")),
             }
         }
-        for (date, entries) in alarm_event_by_date {
-            if let Ok(pool) = self.get_daily_pool(date).await {
-                let _ = self.write_alarm_event_logs_to_pool(&pool, &entries).await;
+
+        let alarm_dates: Vec<_> = batch.alarm_event_by_date.keys().copied().collect();
+        for date in alarm_dates {
+            let result = match self.get_daily_pool(date).await {
+                Ok(pool) => match batch.alarm_event_by_date.get(&date) {
+                    Some(entries) => self.write_alarm_event_logs_to_pool(&pool, entries).await,
+                    None => continue,
+                },
+                Err(err) => Err(err),
+            };
+            match result {
+                Ok(()) => {
+                    batch.alarm_event_by_date.remove(&date);
+                }
+                Err(err) => errors.push(format!("Alarm-/Ereignisprotokoll für {date}: {err:#}")),
             }
         }
-        for (date, entries) in sp_by_date {
-            if let Ok(pool) = self.get_daily_pool(date).await {
-                let _ = self
-                    .write_setpoint_change_logs_to_pool(&pool, &entries)
-                    .await;
+
+        let setpoint_dates: Vec<_> = batch.setpoint_change_by_date.keys().copied().collect();
+        for date in setpoint_dates {
+            let result = match self.get_daily_pool(date).await {
+                Ok(pool) => match batch.setpoint_change_by_date.get(&date) {
+                    Some(entries) => {
+                        self.write_setpoint_change_logs_to_pool(&pool, entries)
+                            .await
+                    }
+                    None => continue,
+                },
+                Err(err) => Err(err),
+            };
+            match result {
+                Ok(()) => {
+                    batch.setpoint_change_by_date.remove(&date);
+                }
+                Err(err) => errors.push(format!("Sollwertprotokoll für {date}: {err:#}")),
             }
         }
+
+        if batch.is_empty() {
+            return;
+        }
+
+        batch.retry_attempts = batch.retry_attempts.saturating_add(1);
+        let multiplier = 1_u64 << batch.retry_attempts.min(6);
+        let retry_delay_ms = (WRITE_RETRY_BASE_MS * multiplier).min(WRITE_RETRY_MAX_MS);
+        batch.next_retry_at = Instant::now() + Duration::from_millis(retry_delay_ms);
+        if batch.retry_attempts == 1 || batch.retry_attempts.is_multiple_of(10) {
+            tracing::error!(
+                "Batch-Schreiben fehlgeschlagen (Versuch {}); {} Zeilen bleiben ausstehend, erneuter Versuch in {} ms: {}",
+                batch.retry_attempts,
+                batch.row_count(),
+                retry_delay_ms,
+                errors.join("; ")
+            );
+        }
+        *pending_write_batch = Some(batch);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sqlx::sqlite::SqlitePoolOptions;
+    use std::{
+        path::PathBuf,
+        sync::atomic::AtomicU64,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+    use tokio::sync::{Mutex, RwLock};
+
+    async fn test_database() -> (DatabaseManager, PathBuf) {
+        let unique_id = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let data_dir = std::env::temp_dir().join(format!(
+            "s7_opcua_logger_batch_writer_{}_{}",
+            std::process::id(),
+            unique_id
+        ));
+        std::fs::create_dir_all(&data_dir).unwrap();
+
+        let config_pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let db = DatabaseManager {
+            config_pool,
+            data_dir: data_dir.clone(),
+            daily_pools: RwLock::new(HashMap::new()),
+            tag_states: RwLock::new(HashMap::new()),
+            live_values: RwLock::new(HashMap::new()),
+            dashboard_leases: RwLock::new(HashMap::new()),
+            alarm_armed_states: RwLock::new(HashMap::new()),
+            pending_ui_writes: RwLock::new(HashMap::new()),
+            active_alarm_cache: RwLock::new(None),
+            active_alarm_cache_refresh: Mutex::new(()),
+            active_alarm_generation: AtomicU64::new(0),
+        };
+        db.init_config_schema().await.unwrap();
+
+        (db, data_dir)
+    }
+
+    #[tokio::test]
+    async fn config_read_failure_leaves_buffer_unprocessed() {
+        let (db, data_dir) = test_database().await;
+        sqlx::query("DROP TABLE setpoint_items")
+            .execute(&db.config_pool)
+            .await
+            .unwrap();
+
+        let mut buffer = vec![DataPoint {
+            tag_id: 1,
+            timestamp_ms: Utc::now().timestamp_millis(),
+            value: crate::models::TypedValue::Real(12.5),
+        }];
+        let mut pending_write_batch = None;
+        let result = db
+            .flush_buffer(&mut buffer, &mut pending_write_batch, None)
+            .await;
+
+        assert!(result.is_err());
+        assert_eq!(buffer.len(), 1);
+        assert!(db.tag_states.read().await.is_empty());
+        assert!(pending_write_batch.is_none());
+
+        db.shutdown_and_checkpoint().await;
+        std::fs::remove_dir_all(data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn failed_measurement_batch_is_retained_and_retried() {
+        let (db, data_dir) = test_database().await;
+        let date = Utc::now().date_naive();
+        let (pool, _) = db.open_daily_pool_internal(date).await.unwrap();
+        sqlx::query(
+            "CREATE TRIGGER reject_measurement_insert
+             BEFORE INSERT ON measurements
+             BEGIN
+                 SELECT RAISE(FAIL, 'injected write failure');
+             END;",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let mut pending_write_batch = Some(PendingWriteBatch {
+            measurements_by_date: HashMap::from([(
+                date,
+                vec![(1, Utc::now().timestamp_millis(), 12.5)],
+            )]),
+            alarm_event_by_date: HashMap::new(),
+            setpoint_change_by_date: HashMap::new(),
+            retry_attempts: 0,
+            next_retry_at: Instant::now(),
+        });
+        db.retry_pending_write_batch(&mut pending_write_batch).await;
+
+        let retained = pending_write_batch.as_mut().unwrap();
+        assert_eq!(retained.row_count(), 1);
+        assert_eq!(retained.retry_attempts, 1);
+
+        sqlx::query("DROP TRIGGER reject_measurement_insert")
+            .execute(&pool)
+            .await
+            .unwrap();
+        pending_write_batch.as_mut().unwrap().next_retry_at = Instant::now();
+        db.retry_pending_write_batch(&mut pending_write_batch).await;
+
+        assert!(pending_write_batch.is_none());
+        let written_rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM measurements")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(written_rows, 1);
+
+        db.shutdown_and_checkpoint().await;
+        std::fs::remove_dir_all(data_dir).unwrap();
     }
 }
