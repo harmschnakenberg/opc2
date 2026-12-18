@@ -7,6 +7,26 @@ feat: initial OPC-UA logger, admin interface, SVG charts and live dashboards
 - Add configurable grid dashboards (`/dashboard/:id`) with gauges and lease-based on-demand OPC-UA subscriptions for non-logged tags
 - Add configurable grid setpoint-pages with granular user-roles to set writeable values in plc
 
+Initial admin account:
+
+- On the first start with an empty `users` table, set `LOGGER_ADMIN_USER` and `LOGGER_ADMIN_PASS`.
+- The password must be at least 8 bytes. The application does not create an account with default credentials.
+- Existing installations that already have a user are not affected.
+
+PowerShell:
+
+```powershell
+$env:LOGGER_ADMIN_USER = "admin"
+$env:LOGGER_ADMIN_PASS = "<set-a-unique-password>"
+```
+
+POSIX shell:
+
+```sh
+export LOGGER_ADMIN_USER=admin
+export LOGGER_ADMIN_PASS='<set-a-unique-password>'
+```
+
 notes:
 - there is no opc.https:// in Siemens TIA-Portal, only opc.tcp://
 

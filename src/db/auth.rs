@@ -73,9 +73,20 @@ fn verify_password(password: &str, password_hash: &str) -> bool {
         .is_ok()
 }
 
+fn required_admin_credential(
+    name: &str,
+    value: std::result::Result<String, std::env::VarError>,
+) -> Result<String> {
+    let value = value.map_err(|_| anyhow!("{name} muss für den ersten Start gesetzt sein."))?;
+    if value.trim().is_empty() {
+        return Err(anyhow!("{name} darf nicht leer sein."));
+    }
+    Ok(value)
+}
+
 impl DatabaseManager {
     /// Legt beim ersten Start einen initialen Admin-Benutzer an, falls die `users`-Tabelle leer ist.
-    /// Zugangsdaten können über die Umgebungsvariablen `LOGGER_ADMIN_USER` und `LOGGER_ADMIN_PASS` gesetzt werden.
+    /// Zugangsdaten müssen beim ersten Start über `LOGGER_ADMIN_USER` und `LOGGER_ADMIN_PASS` gesetzt werden.
     pub(super) async fn ensure_initial_admin(&self) -> Result<()> {
         let user_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
             .fetch_one(&self.config_pool)
@@ -85,21 +96,13 @@ impl DatabaseManager {
             return Ok(());
         }
 
-        let username = std::env::var("LOGGER_ADMIN_USER")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| "admin".to_string());
-
-        let password = std::env::var("LOGGER_ADMIN_PASS")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| "admin1234".to_string());
+        let username =
+            required_admin_credential("LOGGER_ADMIN_USER", std::env::var("LOGGER_ADMIN_USER"))?;
+        let password =
+            required_admin_credential("LOGGER_ADMIN_PASS", std::env::var("LOGGER_ADMIN_PASS"))?;
 
         self.create_user(&username, &password, "admin").await?;
-        tracing::warn!(
-            "Initialer Admin-Benutzer '{}' wurde angelegt. Bitte Passwort zeitnah ändern oder über LOGGER_ADMIN_PASS setzen.",
-            username
-        );
+        tracing::warn!("Initialer Admin-Benutzer '{}' wurde angelegt.", username);
         Ok(())
     }
 
@@ -293,5 +296,25 @@ impl DatabaseManager {
             .execute(&self.config_pool)
             .await?;
         Ok(res.rows_affected() > 0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::required_admin_credential;
+
+    #[test]
+    fn initial_admin_credentials_must_be_present_and_nonempty() {
+        assert!(required_admin_credential(
+            "LOGGER_ADMIN_USER",
+            Err(std::env::VarError::NotPresent)
+        )
+        .is_err());
+        assert!(required_admin_credential("LOGGER_ADMIN_PASS", Ok("  ".to_string())).is_err());
+        assert_eq!(
+            required_admin_credential("LOGGER_ADMIN_USER", Ok("operator-admin".to_string()))
+                .unwrap(),
+            "operator-admin"
+        );
     }
 }
