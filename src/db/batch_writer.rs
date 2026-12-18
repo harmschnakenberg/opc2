@@ -445,6 +445,7 @@ impl DatabaseManager {
             .await?;
         }
         tx.commit().await?;
+        self.invalidate_active_alarm_cache();
         Ok(())
     }
 

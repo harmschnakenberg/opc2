@@ -41,6 +41,7 @@ pub struct ApiState {
 impl ApiState {
     /// Erhöht die Reload-Generation und benachrichtigt den Supervisor.
     pub(super) fn trigger_reload(&self) -> u64 {
+        self.db.invalidate_active_alarm_cache();
         let mut next_gen = 0;
         self.reload_tx.send_modify(|generation| {
             *generation += 1;

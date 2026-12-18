@@ -444,7 +444,7 @@ impl OpcUaWorker {
             .application_uri("urn:RustS7Logger")
             .pki_dir(pki_dir.clone())
             .create_sample_keypair(true)
-            .trust_server_certs(true)
+            .trust_server_certs(false)
             .session_retry_limit(5)
             .endpoints(vec![(endpoint_id.to_string(), endpoint)])
             .default_endpoint(endpoint_id);

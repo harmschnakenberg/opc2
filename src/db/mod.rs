@@ -14,9 +14,10 @@ use anyhow::Result;
 pub use auth::{AuthUser, SESSION_TTL_MS};
 use chrono::NaiveDate;
 use sqlx::{sqlite::SqliteConnectOptions, Executor, SqlitePool};
+use std::sync::atomic::AtomicU64;
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{collections::HashMap, path::PathBuf, str::FromStr, sync::Arc};
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex, RwLock};
 use tracing::info;
 
 /// Standard-Deadband, falls kein gültiger Wert konfiguriert wurde.
@@ -46,6 +47,9 @@ pub struct DatabaseManager {
     pub(super) dashboard_leases: RwLock<HashMap<String, DashboardLease>>,
     pub(super) alarm_armed_states: RwLock<HashMap<i64, bool>>,
     pub(super) pending_ui_writes: RwLock<HashMap<i64, PendingUiSetpointWrite>>,
+    pub(super) active_alarm_cache: RwLock<Option<(u64, Arc<Vec<history_query::ActiveAlarmDto>>)>>,
+    pub(super) active_alarm_cache_refresh: Mutex<()>,
+    pub(super) active_alarm_generation: AtomicU64,
 }
 
 impl DatabaseManager {
@@ -64,12 +68,20 @@ impl DatabaseManager {
             dashboard_leases: RwLock::new(HashMap::new()),
             alarm_armed_states: RwLock::new(HashMap::new()),
             pending_ui_writes: RwLock::new(HashMap::new()),
+            active_alarm_cache: RwLock::new(None),
+            active_alarm_cache_refresh: Mutex::new(()),
+            active_alarm_generation: AtomicU64::new(0),
         });
 
         manager.init_config_schema().await?;
         manager.ensure_initial_admin().await?;
         manager.init_tag_states_from_history().await;
         Ok(manager)
+    }
+
+    pub(crate) fn invalidate_active_alarm_cache(&self) {
+        self.active_alarm_generation
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
     }
 
     /// Führt auf allen bekannten SQLite-Pools (Konfiguration und Tagesdateien)

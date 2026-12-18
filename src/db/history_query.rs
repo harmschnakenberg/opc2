@@ -5,7 +5,10 @@ use crate::models::{
 use anyhow::Result;
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use serde::Serialize;
+use sqlx::{QueryBuilder, Sqlite};
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ActiveAlarmDto {
@@ -263,21 +266,105 @@ impl DatabaseManager {
         category_filter: Option<&str>,
         name_filter: Option<&str>,
     ) -> Result<Vec<ActiveAlarmDto>> {
+        let cached = self.cached_active_alarms().await?;
+        let needle = name_filter
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_ascii_lowercase());
+
+        let mut active_list: Vec<ActiveAlarmDto> = Vec::new();
+        for alarm in cached.iter() {
+            let matches_cat = category_filter
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && *s != "all")
+                .map(|cat| alarm.category == cat)
+                .unwrap_or(true);
+            if !matches_cat {
+                continue;
+            }
+
+            let matches_name = needle
+                .as_ref()
+                .map(|q| {
+                    alarm.tag_name.to_ascii_lowercase().contains(q)
+                        || alarm.message.to_ascii_lowercase().contains(q)
+                        || alarm
+                            .ack_username
+                            .as_deref()
+                            .unwrap_or("")
+                            .to_ascii_lowercase()
+                            .contains(q)
+                })
+                .unwrap_or(true);
+            if matches_name {
+                active_list.push(alarm.clone());
+            }
+        }
+
+        Ok(active_list)
+    }
+
+    async fn cached_active_alarms(&self) -> Result<Arc<Vec<ActiveAlarmDto>>> {
+        loop {
+            let generation = self.active_alarm_generation.load(Ordering::Acquire);
+            if let Some((cached_generation, alarms)) = self.active_alarm_cache.read().await.clone()
+            {
+                if cached_generation == generation {
+                    return Ok(alarms);
+                }
+            }
+
+            let _refresh_guard = self.active_alarm_cache_refresh.lock().await;
+            let generation = self.active_alarm_generation.load(Ordering::Acquire);
+            if let Some((cached_generation, alarms)) = self.active_alarm_cache.read().await.clone()
+            {
+                if cached_generation == generation {
+                    return Ok(alarms);
+                }
+            }
+
+            let (loaded, cacheable) = self.load_active_alarms().await?;
+            let alarms = Arc::new(loaded);
+            if self.active_alarm_generation.load(Ordering::Acquire) != generation {
+                continue;
+            }
+
+            if !cacheable {
+                return Ok(alarms);
+            }
+
+            *self.active_alarm_cache.write().await = Some((generation, Arc::clone(&alarms)));
+            if self.active_alarm_generation.load(Ordering::Acquire) == generation {
+                return Ok(alarms);
+            }
+        }
+    }
+
+    async fn load_active_alarms(&self) -> Result<(Vec<ActiveAlarmDto>, bool)> {
         let dates = self.list_available_daily_dates()?;
         let mut chronological_entries = Vec::new();
+        let mut cacheable = true;
 
         for date in dates {
             let (pool, _) = self.open_daily_pool_internal(date).await?;
-            if let Ok(rows) = sqlx::query_as::<_, AlarmEventLogEntry>(
+            let rows = sqlx::query_as::<_, AlarmEventLogEntry>(
                 "SELECT id, timestamp_ms, tag_id, tag_name, category, event_type, username, message
                  FROM alarm_event_logs
                  WHERE category IN ('alarm_p1', 'alarm_p2')
                  ORDER BY timestamp_ms ASC, id ASC",
             )
             .fetch_all(&pool)
-            .await
-            {
-                chronological_entries.extend(rows);
+            .await;
+            match rows {
+                Ok(rows) => chronological_entries.extend(rows),
+                Err(sqlx::Error::Database(err)) if err.message().contains("no such table") => {}
+                Err(err) => {
+                    cacheable = false;
+                    tracing::warn!(
+                        "Alarmhistorie für {} konnte nicht vollständig geladen werden: {err:?}",
+                        date
+                    );
+                }
             }
         }
 
@@ -341,49 +428,43 @@ impl DatabaseManager {
             }
         }
 
-        let needle = name_filter
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_ascii_lowercase());
+        let active_tag_ids: Vec<i64> = per_tag
+            .iter()
+            .filter_map(|(&tag_id, cycle)| cycle.active.then_some(tag_id))
+            .collect();
+        let mut node_ids = HashMap::with_capacity(active_tag_ids.len());
+        for chunk in active_tag_ids.chunks(500) {
+            let mut query_builder =
+                QueryBuilder::<Sqlite>::new("SELECT id, node_id FROM tags WHERE id IN (");
+            {
+                let mut separated = query_builder.separated(", ");
+                for tag_id in chunk {
+                    separated.push_bind(tag_id);
+                }
+            }
+            query_builder.push(")");
+
+            match query_builder
+                .build_query_as::<(i64, String)>()
+                .fetch_all(&self.config_pool)
+                .await
+            {
+                Ok(rows) => node_ids.extend(rows),
+                Err(err) => {
+                    cacheable = false;
+                    tracing::warn!(
+                        "Metadaten aktiver Alarm-Tags konnten nicht geladen werden: {err:?}"
+                    );
+                }
+            }
+        }
 
         let mut active_list: Vec<ActiveAlarmDto> = Vec::new();
         for c in per_tag.into_values().filter(|c| c.active) {
-            let matches_cat = category_filter
-                .map(str::trim)
-                .filter(|s| !s.is_empty() && *s != "all")
-                .map(|cat| c.category == cat)
-                .unwrap_or(true);
-            if !matches_cat {
-                continue;
-            }
-
-            let matches_name = needle
-                .as_ref()
-                .map(|q| {
-                    c.tag_name.to_ascii_lowercase().contains(q)
-                        || c.message.to_ascii_lowercase().contains(q)
-                        || c.ack_user
-                            .as_deref()
-                            .unwrap_or("")
-                            .to_ascii_lowercase()
-                            .contains(q)
-                })
-                .unwrap_or(true);
-            if !matches_name {
-                continue;
-            }
-
-            let node_id = self
-                .get_tag_by_id(c.tag_id)
-                .await
-                .ok()
-                .flatten()
-                .map(|t| t.node_id);
-
             active_list.push(ActiveAlarmDto {
                 tag_id: c.tag_id,
                 tag_name: c.tag_name,
-                node_id,
+                node_id: node_ids.remove(&c.tag_id),
                 category: c.category,
                 came_timestamp_ms: c.came_ts,
                 last_timestamp_ms: c.last_ts,
@@ -393,8 +474,8 @@ impl DatabaseManager {
                 message: c.message,
             });
         }
-        active_list.sort_by(|a, b| b.came_timestamp_ms.cmp(&a.came_timestamp_ms));
-        Ok(active_list)
+        active_list.sort_by_key(|alarm| std::cmp::Reverse(alarm.came_timestamp_ms));
+        Ok((active_list, cacheable))
     }
 
     /// Fragt Sollwertänderungen über mehrere Tagesdatenbanken hinweg ab.
@@ -468,5 +549,100 @@ impl DatabaseManager {
                 .then_with(|| b.id.cmp(&a.id))
         });
         Ok(all)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sqlx::sqlite::SqlitePoolOptions;
+    use std::{
+        collections::HashMap,
+        sync::{atomic::AtomicU64, Arc},
+        time::{SystemTime, UNIX_EPOCH},
+    };
+    use tokio::sync::{Mutex, RwLock};
+
+    #[tokio::test]
+    async fn active_alarm_cache_reuses_results_and_invalidates_after_alarm_write() {
+        let unique_id = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let data_dir = std::env::temp_dir().join(format!(
+            "s7_opcua_logger_active_alarm_cache_{}_{}",
+            std::process::id(),
+            unique_id
+        ));
+        std::fs::create_dir_all(&data_dir).unwrap();
+
+        let config_pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let db = DatabaseManager {
+            config_pool,
+            data_dir,
+            daily_pools: RwLock::new(HashMap::new()),
+            tag_states: RwLock::new(HashMap::new()),
+            live_values: RwLock::new(HashMap::new()),
+            dashboard_leases: RwLock::new(HashMap::new()),
+            alarm_armed_states: RwLock::new(HashMap::new()),
+            pending_ui_writes: RwLock::new(HashMap::new()),
+            active_alarm_cache: RwLock::new(None),
+            active_alarm_cache_refresh: Mutex::new(()),
+            active_alarm_generation: AtomicU64::new(0),
+        };
+        db.init_config_schema().await.unwrap();
+
+        let date = Utc::now().date_naive();
+        let (daily_pool, _) = db.open_daily_pool_internal(date).await.unwrap();
+        db.ensure_daily_log_schema(&daily_pool).await.unwrap();
+
+        let timestamp_ms = Utc::now().timestamp_millis();
+        db.write_alarm_event_logs_to_pool(
+            &daily_pool,
+            &[AlarmEventLogEntry {
+                id: 0,
+                timestamp_ms,
+                tag_id: 1,
+                tag_name: "Test Counter".to_string(),
+                category: "alarm_p1".to_string(),
+                event_type: "came".to_string(),
+                username: None,
+                message: "Alarm triggered".to_string(),
+            }],
+        )
+        .await
+        .unwrap();
+
+        let first = db.cached_active_alarms().await.unwrap();
+        let second = db.cached_active_alarms().await.unwrap();
+        assert_eq!(first.len(), 1);
+        assert!(Arc::ptr_eq(&first, &second));
+
+        db.write_alarm_event_logs_to_pool(
+            &daily_pool,
+            &[AlarmEventLogEntry {
+                id: 0,
+                timestamp_ms: timestamp_ms + 1,
+                tag_id: 1,
+                tag_name: "Test Counter".to_string(),
+                category: "alarm_p1".to_string(),
+                event_type: "went".to_string(),
+                username: None,
+                message: "Alarm cleared".to_string(),
+            }],
+        )
+        .await
+        .unwrap();
+
+        let after_write = db.cached_active_alarms().await.unwrap();
+        assert!(after_write.is_empty());
+        assert!(!Arc::ptr_eq(&second, &after_write));
+
+        db.shutdown_and_checkpoint().await;
+        std::fs::remove_dir_all(&db.data_dir).unwrap();
     }
 }
