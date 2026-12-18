@@ -2,7 +2,7 @@ use super::ApiState;
 use crate::{db::AuthUser, models::AlarmEventLogEntry};
 use axum::{
     extract::{Query, State},
-    http::StatusCode,
+    http::{header::HeaderName, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     Extension, Json,
 };
@@ -49,10 +49,17 @@ pub(super) async fn get_active_alarms(
 ) -> Response {
     match state
         .db
-        .query_active_alarms(params.category.as_deref(), params.name.as_deref())
+        .query_active_alarms_with_status(params.category.as_deref(), params.name.as_deref())
         .await
     {
-        Ok(list) => Json(list).into_response(),
+        Ok((list, has_active_alarms)) => {
+            let mut response = Json(list).into_response();
+            response.headers_mut().insert(
+                HeaderName::from_static("x-has-active-alarms"),
+                HeaderValue::from_static(if has_active_alarms { "true" } else { "false" }),
+            );
+            response
+        }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
 }

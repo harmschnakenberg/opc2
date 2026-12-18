@@ -27,7 +27,6 @@ const setpointLogsBody = document.getElementById("setpointLogsBody");
 
 let activeTimeFilterEnabled = false;
 let activeAlarmsPollTimer = null;
-let lastNavAlarmActive = null;
 
 function stopActiveAlarmsPolling() {
     if (activeAlarmsPollTimer !== null) {
@@ -125,6 +124,13 @@ async function loadActiveAlarmsTab() {
     }
 
     const list = await resp.json();
+    const hasActiveHeader = resp.headers.get("x-has-active-alarms");
+    if (
+        (hasActiveHeader === "true" || hasActiveHeader === "false") &&
+        typeof setAlarmNavIndicator === "function"
+    ) {
+        setAlarmNavIndicator(hasActiveHeader === "true");
+    }
     const filtered = (Array.isArray(list) ? list : []).filter((a) => {
         const hay = `${a.tag_name || ""}|${a.message || ""}|${a.node_id || ""}`.toLowerCase();
         if (combinedDescQ.some((q) => !hay.includes(q))) return false;

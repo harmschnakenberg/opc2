@@ -266,7 +266,18 @@ impl DatabaseManager {
         category_filter: Option<&str>,
         name_filter: Option<&str>,
     ) -> Result<Vec<ActiveAlarmDto>> {
+        self.query_active_alarms_with_status(category_filter, name_filter)
+            .await
+            .map(|(alarms, _)| alarms)
+    }
+
+    pub async fn query_active_alarms_with_status(
+        &self,
+        category_filter: Option<&str>,
+        name_filter: Option<&str>,
+    ) -> Result<(Vec<ActiveAlarmDto>, bool)> {
         let cached = self.cached_active_alarms().await?;
+        let has_active_alarms = !cached.is_empty();
         let needle = name_filter
             .map(str::trim)
             .filter(|s| !s.is_empty())
@@ -301,7 +312,7 @@ impl DatabaseManager {
             }
         }
 
-        Ok(active_list)
+        Ok((active_list, has_active_alarms))
     }
 
     async fn cached_active_alarms(&self) -> Result<Arc<Vec<ActiveAlarmDto>>> {
@@ -621,6 +632,12 @@ mod tests {
         let second = db.cached_active_alarms().await.unwrap();
         assert_eq!(first.len(), 1);
         assert!(Arc::ptr_eq(&first, &second));
+        let (filtered, has_active_alarms) = db
+            .query_active_alarms_with_status(Some("alarm_p2"), None)
+            .await
+            .unwrap();
+        assert!(filtered.is_empty());
+        assert!(has_active_alarms);
 
         db.write_alarm_event_logs_to_pool(
             &daily_pool,
@@ -641,6 +658,11 @@ mod tests {
         let after_write = db.cached_active_alarms().await.unwrap();
         assert!(after_write.is_empty());
         assert!(!Arc::ptr_eq(&second, &after_write));
+        let (_, has_active_alarms) = db
+            .query_active_alarms_with_status(None, None)
+            .await
+            .unwrap();
+        assert!(!has_active_alarms);
 
         db.shutdown_and_checkpoint().await;
         std::fs::remove_dir_all(&db.data_dir).unwrap();

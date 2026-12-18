@@ -139,15 +139,22 @@ async function checkSession() {
     }
 }
 
-function syncActiveTabWithNavAlarmState(hasActiveAlarms) {
-    const changed = lastNavAlarmActive !== null && lastNavAlarmActive !== hasActiveAlarms;
-    lastNavAlarmActive = hasActiveAlarms;
-    if (changed && activeTab === "active" && !document.hidden) {
-        loadActiveAlarmsTab();
+function isLogsActiveAlarmPollingOwner() {
+    return window.location.pathname === "/logs" &&
+        typeof activeTab !== "undefined" &&
+        activeTab === "active" &&
+        !document.hidden;
+}
+
+function setAlarmNavIndicator(hasActiveAlarms) {
+    const navLink = document.querySelector('nav.topbar a[href="/logs"]');
+    if (navLink) {
+        navLink.classList.toggle("alarm-active", hasActiveAlarms);
     }
 }
 
 async function refreshAlarmNavIndicator() {
+    if (isLogsActiveAlarmPollingOwner()) return;
     const navLink = document.querySelector('nav.topbar a[href="/logs"]');
     if (!navLink) return;
     try {
@@ -159,15 +166,14 @@ async function refreshAlarmNavIndicator() {
         }
         const list = await resp.json();
         const hasActive = Array.isArray(list) && list.length > 0;
-        navLink.classList.toggle("alarm-active", hasActive);
-        syncActiveTabWithNavAlarmState(hasActive);
+        setAlarmNavIndicator(hasActive);
     } catch (_) {
         navLink.classList.remove("alarm-active");
     }
 }
 
 setInterval(() => {
-    if (currentUser) {
+    if (currentUser && !isLogsActiveAlarmPollingOwner()) {
         refreshAlarmNavIndicator();
     }
 }, 3000);
