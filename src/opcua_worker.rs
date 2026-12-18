@@ -206,8 +206,8 @@ impl OpcUaWorker {
                         NotificationKind::WorkerError,
                         MessageSeverity::Error,
                         format!("OPC-UA Worker für SPS '{}' beendet", plc_name),
-                        format!("Der OPC-UA Worker für SPS '{}' wurde unerwartet beendet: {err:?}", plc_name),
-                        "Prüfen Sie die SPS-Konfiguration, die Netzwerkverbindung und die Zertifikate. Lösen Sie danach einen Reload aus.",
+                        format!("Der OPC-UA Worker für SPS '{}' wurde unerwartet beendet: {err :?}", plc_name),
+                        "SPS in RUN? Prüfen Sie die SPS-Konfiguration, die Netzwerkverbindung und die Zertifikate. Lösen Sie danach einen Reload aus.",
                     )
                     .await;
 

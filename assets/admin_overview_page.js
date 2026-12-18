@@ -77,9 +77,21 @@ async function loadSystemOverview() {
             <td><code>${escapeHtml(level)}</code></td>
           `;
         const messageCell = document.createElement("td");
+        const messageTitle = document.createElement("div");
         const messageText = document.createElement("div");
+
+        messageText.style.color = "var(--accent)";
+        messageText.style.display = "none";
         messageText.textContent = typeof n.message === "string" ? n.message : "";
-        messageCell.appendChild(messageText);
+
+        messageTitle.textContent = typeof n.title === "string" ? n.title : "";
+        messageTitle.style.cursor = "pointer";
+        messageTitle?.addEventListener("click", () => {
+            toggleDisplay(messageText);
+        });
+
+        messageTitle.appendChild(messageText);
+        messageCell.appendChild(messageTitle);
 
         if (typeof n.action_hint === "string" && n.action_hint.length > 0) {
             const actionHint = document.createElement("div");
@@ -90,6 +102,14 @@ async function loadSystemOverview() {
 
         tr.appendChild(messageCell);
         notificationsBody.appendChild(tr);
+    }
+}
+
+function toggleDisplay(x) {
+    if (x.style.display === "none") {
+        x.style.display = "block";
+    } else {
+        x.style.display = "none";
     }
 }
 
