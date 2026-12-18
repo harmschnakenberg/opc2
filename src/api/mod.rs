@@ -130,6 +130,10 @@ pub fn create_router(state: ApiState) -> Router {
             "/api/notifications/stream",
             get(notifications::stream_notifications),
         )
+        .route("/api/logs/alarms/active", get(logs::get_active_alarms))
+        .route("/api/logs/alarms/history", get(logs::get_alarm_history))
+        .route("/api/logs/events", get(logs::get_event_logs))
+        .route("/api/logs/setpoints", get(logs::get_setpoint_change_logs))
         .route("/api/logs/alarms/ack", post(logs::acknowledge_alarms))
         .route_layer(from_fn_with_state(
             state.clone(),
@@ -206,11 +210,7 @@ pub fn create_router(state: ApiState) -> Router {
         .route("/admin/charts", get(crate::ui::charts_admin_page))
         .route("/admin/dashboards", get(crate::ui::dashboards_admin_page))
         .route("/admin/setpoints", get(crate::ui::setpoints_admin_page))
-        .route("/favicon.svg", get(crate::ui::favicon_svg))
-        .route("/api/logs/alarms/active", get(logs::get_active_alarms))
-        .route("/api/logs/alarms/history", get(logs::get_alarm_history))
-        .route("/api/logs/events", get(logs::get_event_logs))
-        .route("/api/logs/setpoints", get(logs::get_setpoint_change_logs));
+        .route("/favicon.svg", get(crate::ui::favicon_svg));
 
     Router::new()
         .route("/api/auth/login", post(auth::login))
