@@ -55,6 +55,12 @@ async function loadSystemOverview() {
     }
 
     for (const n of recent) {
+
+        console.log("Benachrichtungsart: " + n.kind);
+        if (n.kind == "alarm_triggered") {
+            continue; //Alarme nicht in "Aktuelle Systembenachrichtigungen"
+        }
+
         const tr = document.createElement("tr");
         const ts = n.timestamp_ms ?? n.created_at_ms ?? n.timestamp ?? null;
         let level;

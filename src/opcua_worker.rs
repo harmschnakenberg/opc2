@@ -25,7 +25,7 @@ use tracing::{error, info, warn};
 /// Entprellzeit bei Konfigurationsänderungen, um Mehrfach-Reloads zu bündeln.
 const DEBOUNCE_DURATION: Duration = Duration::from_millis(200);
 /// Minimales Abtastintervall in Millisekunden.
-const MIN_SAMPLING_MS: i64 = 10;
+const MIN_SAMPLING_MS: i64 = 100;
 /// Maximales Publishing-Intervall für OPC-UA-Subscriptions in Millisekunden.
 const MAX_PUBLISHING_MS: u64 = 250;
 /// Standard-PKI-Verzeichnis für Client- und Server-Zertifikate.
@@ -699,6 +699,8 @@ impl OpcUaWorker {
                     let node_class = format!("{:?}", reference.node_class);
 
                     let mut suggested_data_type = crate::models::ValueKind::Real;
+                    let mut opcua_data_type: Option<String> = None;
+
                     if is_variable {
                         if let Ok(var_node_id) = NodeId::from_str(&child_node_id) {
                             let read_req = ReadValueId {
@@ -713,10 +715,11 @@ impl OpcUaWorker {
                             {
                                 if let Some(dv) = vals.pop() {
                                     if let Some(Variant::NodeId(dt_nid)) = dv.value {
+                                        let dt_ref = dt_nid.as_ref();
                                         suggested_data_type =
-                                            Self::map_opcua_datatype_to_value_kind(
-                                                &dt_nid.as_ref(),
-                                            );
+                                            Self::map_opcua_datatype_to_value_kind(dt_ref);
+                                        opcua_data_type =
+                                            Some(Self::format_opcua_datatype_label(dt_ref));
                                     }
                                 }
                             }
@@ -730,6 +733,8 @@ impl OpcUaWorker {
                         node_class,
                         is_variable,
                         suggested_data_type,
+                        opcua_data_type,
+                        writable: false, // ggf. durch UserAccessLevel ersetzen
                     });
                 }
             }
@@ -747,6 +752,17 @@ impl OpcUaWorker {
         let _ = event_loop_handle.await;
 
         Ok(items)
+    }
+
+    fn format_opcua_datatype_label(dt_node_id: &NodeId) -> String {
+        if dt_node_id.namespace == 0 {
+            if let opcua_types::Identifier::Numeric(id) = dt_node_id.identifier {
+                if let Ok(dt_id) = DataTypeId::try_from(id) {
+                    return format!("{dt_id:?}");
+                }
+            }
+        }
+        dt_node_id.to_string()
     }
 
     /// Schreibt einen numerischen Sollwert in den OPC-UA-Knoten des angegebenen Tags.

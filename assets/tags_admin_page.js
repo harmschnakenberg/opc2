@@ -152,6 +152,7 @@ async function jumpToNodeId(rawNodeId) {
                 loaded: true,
                 loading: false,
                 children,
+                writable: false,
             });
         }
         renderTree();
@@ -177,12 +178,14 @@ function matchesFilter(node, query) {
     const selfMatch =
         (node.display_name || "").toLowerCase().includes(q) ||
         (node.browse_name || "").toLowerCase().includes(q) ||
-        (node.node_id || "").toLowerCase().includes(q);
+        (node.node_id || "").toLowerCase().includes(q) ||
+        (node.is_variable && String(node.suggested_data_type || "").toLowerCase().includes(q));
     if (selfMatch) return true;
     return (node.children || []).some((ch) => matchesFilter(ch, q));
 }
 
 function applyTagSelectionFromNode(n) {
+
     const nameInput = document.getElementById("tagName");
     const nodeInput = document.getElementById("tagNodeId");
     nodeInput.value = n.node_id;
@@ -194,6 +197,12 @@ function applyTagSelectionFromNode(n) {
         ? normalizedType
         : "real";
     tagDataTypeSelect.dispatchEvent(new Event("change"));
+
+    const writableCheckbox = document.getElementById("tagWritable");
+    const isWritable = Boolean(n.writable);
+    writableCheckbox.checked = isWritable;
+    writableCheckbox.disabled = !isWritable;
+
     tagForm.scrollIntoView({ behavior: "smooth" });
     showStatus(`Knoten '${n.display_name}' (${n.node_id}) in das Formular übernommen.`);
 }
@@ -241,15 +250,15 @@ function renderTree() {
             }
             expBtn.title = n.expanded ? "Einklappen" : "Unterknoten laden / ausklappen";
             expBtn.addEventListener("click", () => toggleNodeExpand(n));
+            left.appendChild(expBtn);
 
             const badge = document.createElement("code");
-            badge.textContent = n.is_variable ? "VAR" : n.node_class;
+            badge.textContent = n.is_variable ? String(n.opcua_data_type || n.suggested_data_type || "VAR") : n.node_class;
+            badge.title = `OPC-UA-Datentyp: ${rawDt} (Vorschlag: ${n.suggested_data_type || "real"})`;
+            left.appendChild(badge);
 
             const titleSpan = document.createElement("span");
             titleSpan.innerHTML = `<strong>${escapeHtml(n.display_name)}</strong> <span class="muted"><code>${escapeHtml(n.node_id)}</code></span>`;
-
-            left.appendChild(expBtn);
-            left.appendChild(badge);
             left.appendChild(titleSpan);
 
             const right = document.createElement("div");
@@ -297,7 +306,9 @@ function resetTagForm() {
     tagLogCategorySelect.value = "none";
     document.getElementById("tagMinWriteRole").value = "operator";
     document.getElementById("tagLogEnabled").checked = true;
-    document.getElementById("tagWritable").checked = false;
+    let writableCheckbox = document.getElementById("tagWritable");
+    writableCheckbox.checked = false;
+    writableCheckbox.disabled = false;
     syncCategoryAllowedWithDataType();
     tagFormTitle.textContent = "Neuen Tag anlegen";
     tagSubmitBtn.textContent = "Tag anlegen";
@@ -315,7 +326,9 @@ function startEditTag(tag) {
     tagLogCategorySelect.value = String(tag.log_category || "none").toLowerCase();
     document.getElementById("tagMinWriteRole").value = (tag.min_write_role || "operator").toLowerCase();
     document.getElementById("tagLogEnabled").checked = tag.log_enabled !== false;
-    document.getElementById("tagWritable").checked = Boolean(tag.writable);
+    let tagWritableCheckbox = document.getElementById("tagWritable");
+    tagWritableCheckbox.checked = Boolean(tag.writable);
+    tagWritableCheckbox.disabled = false;
     syncCategoryAllowedWithDataType();
     tagFormTitle.textContent = `Tag #${tag.id} bearbeiten`;
     tagSubmitBtn.textContent = "Änderungen speichern";

@@ -203,6 +203,8 @@ pub struct BrowseNodeItem {
     pub node_class: String,
     pub is_variable: bool,
     pub suggested_data_type: ValueKind,
+    pub opcua_data_type: Option<String>,
+    pub writable: bool,
 }
 
 /// Gespeicherte Chart-Konfiguration (`/chart/:chart_id`).
