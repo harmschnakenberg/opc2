@@ -11,7 +11,7 @@ use axum::{
     Json,
 };
 use chrono::{NaiveDate, TimeZone, Utc};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// Maximaler erlaubter Zeitraum für Historien-Abfragen (90 Tage in Millisekunden).
 const MAX_HISTORY_RANGE_MS: i64 = 90 * 24 * 60 * 60 * 1000;
@@ -45,6 +45,20 @@ pub struct MultiHistoryQuery {
     pub start_ms: i64,
     /// Endzeitpunkt in Millisekunden seit Unix-Epoch (UTC).
     pub end_ms: i64,
+    /// Optionales Ausgabeformat (`"json"` liefert SVG und begrenzte Serienpunkte).
+    pub format: Option<String>,
+}
+
+#[derive(Serialize)]
+struct MultiHistoryResponse {
+    svg: String,
+    series: Vec<MultiHistorySeries>,
+}
+
+#[derive(Serialize)]
+struct MultiHistorySeries {
+    tag_id: i64,
+    points: Vec<ApiDataPoint>,
 }
 
 /// Liefert das Standard-Ausgabeformat (`"json"`) für Historien-Abfragen.
@@ -142,7 +156,7 @@ async fn load_series_data(
     tag_ids: &[i64],
     start_ms: i64,
     end_ms: i64,
-) -> anyhow::Result<Vec<(String, ChartStyle, Vec<ApiDataPoint>)>> {
+) -> anyhow::Result<Vec<(i64, String, ChartStyle, Vec<ApiDataPoint>)>> {
     let candidate_dates = collect_dates_in_range(start_ms, end_ms);
     let mut loaded = Vec::with_capacity(tag_ids.len());
 
@@ -155,7 +169,7 @@ async fn load_series_data(
         };
         let points = db.query_history(tag_id, start_ms, end_ms).await?;
         let style = ChartStyle::from_value_kind(kind);
-        loaded.push((name, style, points));
+        loaded.push((tag_id, name, style, points));
     }
 
     Ok(loaded)
@@ -301,13 +315,43 @@ pub(super) async fn get_multi_tag_history(
         Ok(loaded) => {
             let series: Vec<ChartSeries<'_>> = loaded
                 .iter()
-                .map(|(label, style, data)| ChartSeries {
+                .map(|(_, label, style, data)| ChartSeries {
                     label,
                     data,
                     style: *style,
                     color: None,
                 })
                 .collect();
+
+            if params
+                .format
+                .as_deref()
+                .map(|format| format.eq_ignore_ascii_case("json"))
+                .unwrap_or(false)
+            {
+                let (svg, sampled_data) = SvgChartGenerator::generate_multi_chart_with_sampled_data(
+                    &series,
+                    params.start_ms,
+                    params.end_ms,
+                    DEFAULT_CHART_WIDTH,
+                    DEFAULT_CHART_HEIGHT,
+                );
+                let sampled_series = loaded
+                    .iter()
+                    .filter(|(_, _, _, points)| !points.is_empty())
+                    .zip(sampled_data)
+                    .map(|((tag_id, _, _, _), points)| MultiHistorySeries {
+                        tag_id: *tag_id,
+                        points,
+                    })
+                    .collect();
+
+                return Json(MultiHistoryResponse {
+                    svg,
+                    series: sampled_series,
+                })
+                .into_response();
+            }
 
             let svg = SvgChartGenerator::generate_multi_chart(
                 &series,

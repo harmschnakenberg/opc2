@@ -79,7 +79,7 @@ const SERIES_PALETTE: &[&str] = &[
     "#ff5ee4", // Magenta
 ];
 
-/// Maximale Punktzahl pro Serie nach dem LTTB-Downsampling.
+/// Maximale Punktzahl pro Serie (Tag) nach dem LTTB-Downsampling.
 const MAX_POINTS_PER_SERIES: usize = 2000;
 /// Höhe einer einzelnen digitalen Spur in Pixeln.
 const DIGITAL_LANE_HEIGHT: f64 = 26.0;
@@ -117,6 +117,29 @@ impl SvgChartGenerator {
         width: usize,
         height: usize,
     ) -> String {
+        Self::render_multi_chart(series_list, start_ms, end_ms, width, height).0
+    }
+
+    /// Generates an SVG chart and returns the same downsampled points used to render it.
+    pub fn generate_multi_chart_with_sampled_data(
+        series_list: &[ChartSeries<'_>],
+        start_ms: i64,
+        end_ms: i64,
+        width: usize,
+        height: usize,
+    ) -> (String, Vec<Vec<ApiDataPoint>>) {
+        let (svg, sampled) = Self::render_multi_chart(series_list, start_ms, end_ms, width, height);
+        let sampled_data = sampled.into_iter().map(|series| series.points).collect();
+        (svg, sampled_data)
+    }
+
+    fn render_multi_chart<'a>(
+        series_list: &'a [ChartSeries<'a>],
+        start_ms: i64,
+        end_ms: i64,
+        width: usize,
+        height: usize,
+    ) -> (String, Vec<SampledSeries<'a>>) {
         let non_empty: Vec<&ChartSeries<'_>> =
             series_list.iter().filter(|s| !s.data.is_empty()).collect();
 
@@ -125,14 +148,15 @@ impl SvgChartGenerator {
         let analog_paths = Self::build_analog_paths(&sampled, &layout);
         let digital_markup = Self::build_digital_lanes(&sampled, &layout);
 
-        Self::render_svg(
+        let svg = Self::render_svg(
             width,
             height,
             &layout,
             &sampled,
             &analog_paths,
             &digital_markup,
-        )
+        );
+        (svg, sampled)
     }
 
     /// Maskiert XML-Sonderzeichen für sichere SVG-Text- und Attributwerte.
@@ -604,5 +628,36 @@ impl SvgChartGenerator {
             }
         }
         (min_val, max_val)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::TypedValue;
+
+    #[test]
+    fn sampled_chart_data_uses_the_rendered_point_limit() {
+        let data: Vec<ApiDataPoint> = (0..10_000)
+            .map(|ts| ApiDataPoint {
+                ts,
+                val: TypedValue::Real((ts % 100) as f64),
+            })
+            .collect();
+        let series = [ChartSeries {
+            label: "Test",
+            data: &data,
+            style: ChartStyle::Line,
+            color: None,
+        }];
+
+        let (svg, sampled) =
+            SvgChartGenerator::generate_multi_chart_with_sampled_data(&series, 0, 5_000, 1200, 400);
+
+        assert!(svg.starts_with("<svg"));
+        assert_eq!(sampled.len(), 1);
+        assert_eq!(sampled[0].len(), MAX_POINTS_PER_SERIES);
+        assert_eq!(sampled[0].first().unwrap().ts, data[0].ts);
+        assert_eq!(sampled[0].last().unwrap().ts, data[data.len() - 1].ts);
     }
 }

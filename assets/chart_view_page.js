@@ -17,6 +17,7 @@ let initialStartMs = 0;
 let initialEndMs = 1;
 let windowStartMs = 0;
 let windowEndMs = 1;
+let chartRequestId = 0;
 let ratioStart = 0.0;
 let ratioEnd = 1.0;
 let seriesPoints = {}; // tag_id -> [{ts, val}]
@@ -327,23 +328,12 @@ async function loadTagNames() {
     renderLegend(sMs, eMs);
 }
 
-async function loadSeriesJson(startMs, endMs) {
-    for (const id of tagIds) {
-        const r = await fetch(`/api/tags/${id}/history?start_ms=${startMs}&end_ms=${endMs}&format=json`, {
-            credentials: "same-origin",
-        });
-        if (r.ok) {
-            seriesPoints[id] = await r.json();
-        }
-    }
-    const { sMs, eMs } = getCursorTimestamps();
-    renderLegend(sMs, eMs);
-}
-
 async function loadSvgChart(startMs, endMs) {
     if (tagIds.length === 0) return;
-    const q = `/api/tags/history?tag_ids=${encodeURIComponent(tagIds.join(","))}&start_ms=${startMs}&end_ms=${endMs}`;
+    const requestId = ++chartRequestId;
+    const q = `/api/tags/history?tag_ids=${encodeURIComponent(tagIds.join(","))}&start_ms=${startMs}&end_ms=${endMs}&format=json`;
     const resp = await fetch(q, { credentials: "same-origin" });
+    if (requestId !== chartRequestId) return;
     if (resp.status === 401) {
         window.location.href = "/admin";
         return;
@@ -352,9 +342,17 @@ async function loadSvgChart(startMs, endMs) {
         svgHost.innerHTML = `<div class="muted">SVG konnte nicht geladen werden (${resp.status}).</div>`;
         return;
     }
-    svgHost.innerHTML = await resp.text();
+    const chartData = await resp.json();
+    if (requestId !== chartRequestId) return;
+    if (typeof chartData.svg !== "string" || !Array.isArray(chartData.series)) {
+        svgHost.innerHTML = `<div class="muted">SVG-Antwort ist ungültig.</div>`;
+        return;
+    }
+    seriesPoints = Object.fromEntries(
+        chartData.series.map((series) => [series.tag_id, series.points])
+    );
+    svgHost.innerHTML = chartData.svg;
     syncCursorUi();
-    await loadSeriesJson(startMs, endMs);
 }
 
 function applyVisibleWindow(startMs, endMs, isInitialRange = false) {
