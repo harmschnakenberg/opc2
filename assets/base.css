@@ -20,6 +20,13 @@ body {
     font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
     background: var(--bg);
     color: var(--text);
+    line-height: 1.5;
+}
+
+.container {
+    max-width: 1120px;
+    margin: 1.5rem auto 3rem auto;
+    padding: 0 1rem;
 }
 
 .wrap {
@@ -50,7 +57,39 @@ header {
     font-size: 0.86rem;
 }
 
+nav.topbar {
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 1.25rem;
+    padding-bottom: 0.75rem;
+    border-bottom: 1px solid var(--border);
+}
 
+nav.topbar a {
+    color: var(--muted);
+    text-decoration: none;
+    padding: 0.4rem 0.75rem;
+    border-radius: 6px;
+    font-weight: 600;
+    font-size: 0.9rem;
+}
+
+nav.topbar a:hover {
+    background: var(--panel);
+    color: var(--text);
+}
+
+nav.topbar a.active {
+    background: var(--accent);
+    color: var(--accent-text);
+}
+
+nav.topbar a.alarm-active {
+    background: #dc2626;
+    color: #ffffff;
+}
 
 a.btn,
 button {

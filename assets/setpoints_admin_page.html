@@ -29,25 +29,25 @@
         </div>
 
         <h2 style="margin-top:0.75rem;">Zeile hinzufügen</h2>
-        <div class="grid-3">
+        <div class="grid-2">
             <div>
-                <label for="spTagSelect">Soll-Tag (nur schreibbare Tags)</label>
-                <select id="spTagSelect"></select>
+                <label for="rowDesc">Beschreibung</label>
+                <input id="rowDesc" placeholder="z. B. Vorlauftemperatur Soll" />
             </div>
             <div>
                 <label for="actTagSelect">Ist-Tag (Anzeige)</label>
                 <select id="actTagSelect"></select>
             </div>
             <div>
-                <label for="rowDesc">Beschreibung (vorbelegt mit Soll-Tag, änderbar)</label>
-                <input id="rowDesc" placeholder="z. B. Vorlauftemperatur Soll" />
+                <label for="spTagSelect">Soll-Tag (nur schreibbare Tags)</label>
+                <select id="spTagSelect"></select>
             </div>
             <div>
-                <label for="rowMin">Minimum</label>
+                <label for="rowMin">Minimum Einstellwert</label>
                 <input id="rowMin" type="number" step="any" value="0" required />
             </div>
             <div>
-                <label for="rowMax">Maximum</label>
+                <label for="rowMax">Maximum Einstellwert</label>
                 <input id="rowMax" type="number" step="any" value="100" required />
             </div>
         </div>

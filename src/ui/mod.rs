@@ -7,57 +7,152 @@ pub(crate) use pages::{
     tags_admin_page, users_admin_page,
 };
 
-pub(crate) fn render_admin_page(
-    page_title: &str,
-    active_nav: &str,
-    main_html: &str,
-    page_script: &str,
-    page_css: &str,
-) -> Html<String> {
-    let nav_items = [
-        ("/admin", "Übersicht", "overview"),
-        ("/admin/users", "Benutzer", "users"),
-        ("/admin/certs", "Zertifikate", "certs"),
-        ("/admin/plcs", "SPS-Konfiguration", "plcs"),
-        ("/admin/tags", "Tags-Verwaltung", "tags"),
-        ("/admin/dashboards", "Dashboards", "dashboards"),
-        ("/admin/setpoints", "Sollwerte", "setpoints"),
-        ("/admin/charts", "Charts", "charts"),
-        ("/logs", "Alarme", "logs"),
-    ];
+#[derive(Clone, Copy)]
+pub(crate) struct NavItem {
+    pub href: &'static str,
+    pub label: &'static str,
+    pub key: &'static str,
+}
 
+pub(crate) const ADMIN_NAV_ITEMS: &[NavItem] = &[
+    NavItem {
+        href: "/admin",
+        label: "Übersicht",
+        key: "overview",
+    },
+    NavItem {
+        href: "/admin/users",
+        label: "Benutzer",
+        key: "users",
+    },
+    NavItem {
+        href: "/admin/certs",
+        label: "Zertifikate",
+        key: "certs",
+    },
+    NavItem {
+        href: "/admin/plcs",
+        label: "SPS-Konfiguration",
+        key: "plcs",
+    },
+    NavItem {
+        href: "/admin/tags",
+        label: "Tags-Verwaltung",
+        key: "tags",
+    },
+    NavItem {
+        href: "/admin/dashboards",
+        label: "Dashboards",
+        key: "dashboards",
+    },
+    NavItem {
+        href: "/admin/setpoints",
+        label: "Sollwerte",
+        key: "setpoints",
+    },
+    NavItem {
+        href: "/admin/charts",
+        label: "Charts",
+        key: "charts",
+    },
+    NavItem {
+        href: "/logs",
+        label: "Alarme",
+        key: "logs",
+    },
+];
+
+pub(crate) const USER_NAV_ITEMS: &[NavItem] = &[
+    NavItem {
+        href: "/dashboard",
+        label: "Dashboards",
+        key: "dashboards",
+    },
+    NavItem {
+        href: "/chart",
+        label: "Charts",
+        key: "charts",
+    },
+    NavItem {
+        href: "/setpoint",
+        label: "Sollwerte",
+        key: "setpoints",
+    },
+    NavItem {
+        href: "/logs",
+        label: "Alarme",
+        key: "logs",
+    },
+];
+
+fn render_nav_links(nav_items: &[NavItem], active_nav: &str) -> String {
     let mut nav_links = String::new();
-    for (href, label, key) in nav_items {
-        let active_cls = if key == active_nav {
+    for item in nav_items {
+        let active_cls = if item.key == active_nav {
             " class=\"active\""
         } else {
             ""
         };
-        nav_links.push_str(&format!("<a href=\"{href}\"{active_cls}>{label}</a>"));
+        nav_links.push_str(&format!(
+            "<a href=\"{}\"{active_cls}>{}</a>",
+            item.href, item.label
+        ));
     }
+    nav_links
+}
 
+fn brand_logo_svg() -> &'static str {
+    r##"<svg id="kkt-logo" xmlns="http://www.w3.org/2000/svg" style="position:absolute; top:0.5rem; left:0.5rem; width:35px; background-color:white; border-radius: 1px; z-index: 1000;" viewBox="0 0 39 39">
+      <line x1="0" y1="0" x2="0" y2="39" style="stroke:darkcyan;stroke-width:3"></line>
+      <polygon points="10,2 10,17 25,2" style="fill:#00004d;"></polygon>
+      <polygon points="10,22 10,37 25,37" style="fill:#00004d;"></polygon>
+      <polygon points="20,19 37,2 37,37" style="fill:darkcyan;"></polygon>
+    </svg>"##
+}
+
+fn notification_toast_html() -> &'static str {
+    r##"<aside id="notificationToast" class="notification-toast" role="alert" aria-live="assertive">
+      <a class="notification-toast-header" href="/logs">
+        <strong id="notificationToastMessage"></strong>
+        <button id="dismissNotificationToast" class="secondary small" type="button" aria-label="Benachrichtigung schließen">×</button>
+      </a>
+      <div id="notificationToastActionHint"></div>
+    </aside>"##
+}
+
+fn live_notification_bootstrap_js() -> &'static str {
+    include_str!("../../assets/notifications.js")
+}
+
+pub(crate) fn render_admin_page(
+    page_title: &str,
+    nav_items: &[NavItem],
+    active_nav: &str,
+    main_html: &str,
+    page_css: &str,
+    page_script: &str,
+) -> Html<String> {
+    let nav_links = render_nav_links(nav_items, active_nav);
     let css: &str = include_str!("../../assets/render_admin_page.css");
-    let super_js: &str = include_str!("../../assets/render_admin_page.js");
+    let logo = brand_logo_svg();
+    let toast_html = notification_toast_html();
+    let notify_js = live_notification_bootstrap_js();
+    let super_js = include_str!("../../assets/render_admin_page.js").to_owned() + notify_js;
+
     let html = format!(
-        r##"<!-- html --><!doctype html>
+        r##"<!doctype html>
 <html lang="de">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{page_title} – Kreutzträger</title>
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />  
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <style>{css}
 {page_css}</style>
 </head>
 <body>
   <div class="container">
-    <svg id="kkt-logo" xmlns="http://www.w3.org/2000/svg" style="position:absolute; top:0.5rem; left:0.5rem; width:35px; background-color:white; border-radius: 1px; z-index: 1000;" viewBox="0 0 39 39">
-      <line x1="0" y1="0" x2="0" y2="39" style="stroke:darkcyan;stroke-width:3"></line>
-      <polygon points="10,2 10,17 25,2" style="fill:#00004d;"></polygon>
-      <polygon points="10,22 10,37 25,37" style="fill:#00004d;"></polygon>
-      <polygon points="20,19 37,2 37,37" style="fill:darkcyan;"></polygon>
-    </svg>
-
+    {logo}
     <nav class="topbar">{nav_links}</nav>
     <header>
       <div>
@@ -71,13 +166,7 @@ pub(crate) fn render_admin_page(
     </header>
 
     <div id="statusBox" class="status"></div>
-    <aside id="notificationToast" class="notification-toast" role="alert" aria-live="assertive">
-      <a class="notification-toast-header" href="/logs">
-        <strong id="notificationToastMessage"></strong>
-        <button id="dismissNotificationToast" class="secondary small" type="button" aria-label="Benachrichtigung schließen">×</button>
-      </a>
-      <div id="notificationToastActionHint"></div>
-    </aside>
+    {toast_html}
 
     <section id="loginCard" class="card" style="max-width: 420px;">
       <h2>Anmeldung</h2>
@@ -97,7 +186,6 @@ pub(crate) fn render_admin_page(
 
   <script>
     {super_js}
-    
     {page_script}
     checkSession();
   </script>
@@ -108,79 +196,49 @@ pub(crate) fn render_admin_page(
     Html(html)
 }
 
-pub(crate) fn with_page_css(mut html: String, css_chunks: &[&str]) -> String {
-    if css_chunks.is_empty() {
-        return html;
-    }
-    let combined = css_chunks.join("\n");
-    let style_tag = format!("<style>\n{combined}\n</style>");
-    if let Some(pos) = html.rfind("</head>") {
-        html.insert_str(pos, &style_tag);
-    } else if let Some(pos) = html.rfind("</body>") {
-        html.insert_str(pos, &style_tag);
-    } else {
-        html.push_str(&style_tag);
-    }
-    html
-}
+pub(crate) fn render_user_page(
+    page_title: &str,
+    nav_items: &[NavItem],
+    active_nav: &str,
+    main_html: &str,
+    page_css: &str,
+    page_script: &str,
+) -> Html<String> {
+    let nav_links = render_nav_links(nav_items, active_nav);
+    let base_css: &str = include_str!("../../assets/base.css");
+    let logo = brand_logo_svg();
+    let toast_html = notification_toast_html();
+    let notify_js = live_notification_bootstrap_js();
 
-pub(crate) fn with_page_script(mut html: String, script: &str) -> String {
-    if script.trim().is_empty() {
-        return html;
-    }
-    let script_tag = format!("<script>\n{script}\n</script>");
-    if let Some(pos) = html.rfind("</body>") {
-        html.insert_str(pos, &script_tag);
-    } else {
-        html.push_str(&script_tag);
-    }
-    html
-}
+    let html = format!(
+        r##"<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{page_title} – Kreutzträger</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <style>{base_css}
+{page_css}</style>
+</head>
+<body>
+  <div class="wrap">
+    {logo}
+    <nav class="topbar">{nav_links}</nav>
+    {toast_html}
+    <main>
+      {main_html}
+    </main>
+  </div>
 
-pub(crate) fn with_live_notification_listener(mut html: String) -> Html<String> {
-    let script: &str = r##"
-  (async () => {
-      const authResponse = await fetch("/api/auth/me", { credentials: "same-origin" });
-      if (!authResponse.ok) return;
+  <script>
+    {notify_js}
+    {page_script}
+  </script>
+</body>
+</html>"##
+    );
 
-      const toast = document.createElement("aside");
-      toast.className = "notification-toast";
-      toast.setAttribute("role", "alert");
-      toast.setAttribute("aria-live", "assertive");
-      toast.innerHTML = `
-        <a class="notification-toast-header" href="/logs">
-          <strong></strong>
-          <button type="button" aria-label="Benachrichtigung schließen">×</button>
-        </a>
-        <div></div>
-      `;
-      const message = toast.querySelector("strong");
-      const actionHint = toast.querySelector("div:last-child");
-      toast.querySelector("button").addEventListener("click", () => toast.classList.remove("visible"));
-      document.body.appendChild(toast);
-
-      const stream = new EventSource("/api/notifications/stream");
-      stream.addEventListener("notification", (event) => {
-        try {
-          const notification = JSON.parse(event.data);
-          if (notification.kind !== "server_unreachable" && notification.kind !== "alarm_triggered") return;
-          const titlePrefix = notification.title ? `${notification.title}: ` : "";
-          const msgText = typeof notification.message === "string" ? notification.message : "";
-          message.textContent = `${titlePrefix}${msgText}`.trim();
-          actionHint.textContent = typeof notification.action_hint === "string" ? notification.action_hint : "";
-          toast.classList.add("visible");
-        } catch (error) {
-          console.error("Systembenachrichtigung konnte nicht verarbeitet werden:", error);
-        }
-      });
-    })().catch((error) => console.error("Benachrichtigungskanal konnte nicht gestartet werden:", error));
-    "##;
-
-    let html_part: String = format!("<script>{}</script>", script);
-    let body_close = html
-        .rfind("</body>")
-        .expect("UI page template must contain a closing body tag");
-    html.insert_str(body_close, &html_part);
     Html(html)
 }
 
