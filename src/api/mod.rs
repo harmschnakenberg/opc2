@@ -14,6 +14,7 @@ mod users;
 use crate::db::DatabaseManager;
 use crate::notifications::NotificationStore;
 use crate::ui::pages::{charts_overview_page, dashboards_overview_page, setpoints_overview_page};
+use std::path::PathBuf;
 
 use axum::{
     extract::{Request, State},
@@ -36,6 +37,8 @@ pub struct ApiState {
     pub notifications: Arc<NotificationStore>,
     /// Sender für Konfigurations-Reload-Signale an den OPC-UA-Supervisor.
     pub reload_tx: watch::Sender<u64>,
+    /// Pfad zum öffentlichen TLS-Zertifikat (PEM) für HTTPS/Browser-Trust.
+    pub tls_cert_path: PathBuf,
 }
 
 impl ApiState {
@@ -165,6 +168,8 @@ pub fn create_router(state: ApiState) -> Router {
             "/api/certs/rejected/:file_name/trust",
             post(certs::trust_rejected_cert),
         )
+        .route("/api/certs/tls/info", get(certs::get_tls_cert_info))
+        .route("/api/certs/tls/download", get(certs::download_tls_cert))
         .route(
             "/api/users",
             get(users::list_users).post(users::create_user),

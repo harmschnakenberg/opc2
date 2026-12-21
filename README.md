@@ -34,6 +34,7 @@ todo:
 - configure tag-model to show value changes in a list
 - log value-changes to plc in database with initiator, old value and new value
 - benchmarks-test for 1000+ measurement inserts
+- implement reverse proxy for local deployment
 
 wishful thinking:
 - editable, P&ID based graphical representation (SVG) of a plant, with dynamic animations based on tag values. Zoom in, revealing value displays.

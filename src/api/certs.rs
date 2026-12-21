@@ -1,5 +1,6 @@
 use super::ApiState;
 use anyhow::Result;
+use axum::http::HeaderValue;
 use axum::{
     body::Bytes,
     extract::State,
@@ -7,8 +8,12 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use rcgen::generate_simple_self_signed;
+
+use rcgen::{CertificateParams, DnType, KeyPair, SanType};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use tracing::info;
 
@@ -33,6 +38,14 @@ struct RejectedCertEntry {
     size_bytes: u64,
     modified_ms: Option<i64>,
     content_base64: String,
+}
+
+/// Antwort mit Metadaten und SHA-256-Fingerprint des öffentlichen HTTPS-Zertifikats.
+#[derive(Serialize)]
+struct TlsCertInfoResponse {
+    filename: String,
+    sha256_fingerprint: String,
+    size_bytes: usize,
 }
 
 /// Kodiert Byte-Slices verlustfrei in Base64 ohne externe Crate-Abhängigkeit.
@@ -201,41 +214,6 @@ pub(super) async fn upload_server_cert(State(state): State<ApiState>, body: Byte
         .into_response()
 }
 
-/// Erzeugt ein selbstsigniertes TLS-Zertifikat (HTTPS) und einen privaten Schlüssel im PEM-Format,
-/// falls eine der beiden Dateien noch nicht existiert.
-pub async fn ensure_tls_cert_and_key(cert_path: &str, key_path: &str) -> Result<()> {
-    let cert_p = Path::new(cert_path);
-    let key_p = Path::new(key_path);
-
-    if cert_p.exists() && key_p.exists() {
-        return Ok(());
-    }
-
-    if let Some(parent) = cert_p.parent().filter(|p| !p.as_os_str().is_empty()) {
-        tokio::fs::create_dir_all(parent).await?;
-    }
-    if let Some(parent) = key_p.parent().filter(|p| !p.as_os_str().is_empty()) {
-        tokio::fs::create_dir_all(parent).await?;
-    }
-
-    let subject_alt_names = vec![
-        "localhost".to_string(),
-        "127.0.0.1".to_string(),
-        "::1".to_string(),
-    ];
-    let certified = generate_simple_self_signed(subject_alt_names)?;
-
-    tokio::fs::write(cert_p, certified.cert.pem().as_bytes()).await?;
-    tokio::fs::write(key_p, certified.key_pair.serialize_pem().as_bytes()).await?;
-
-    info!(
-        "Fehlendes TLS-Zertifikat automatisch erzeugt: '{}' und '{}'.",
-        cert_p.display(),
-        key_p.display()
-    );
-    Ok(())
-}
-
 /// Verschiebt ein abgelehntes Server-Zertifikat von `./pki/rejected` nach `./pki/trusted`
 /// (`POST /api/certs/rejected/:file_name/trust`).
 pub(super) async fn trust_rejected_cert(
@@ -278,4 +256,147 @@ pub(super) async fn trust_rejected_cert(
         }),
     )
         .into_response()
+}
+
+fn format_sha256_colon_hex(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    let digest = hasher.finalize();
+    digest
+        .iter()
+        .map(|b| format!("{:02X}", b))
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
+/// Erzeugt ein selbstsigniertes TLS-Zertifikat (HTTPS) und einen privaten Schlüssel im PEM-Format,
+/// falls eine der beiden Dateien noch nicht existiert.
+pub async fn ensure_tls_cert_and_key(
+    cert_path: &str,
+    key_path: &str,
+    extra_sans: Option<&str>,
+) -> Result<()> {
+    let cert_p = Path::new(cert_path);
+    let key_p = Path::new(key_path);
+
+    if cert_p.exists() && key_p.exists() {
+        return Ok(());
+    }
+
+    if let Some(parent) = cert_p.parent().filter(|p| !p.as_os_str().is_empty()) {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    if let Some(parent) = key_p.parent().filter(|p| !p.as_os_str().is_empty()) {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+
+    let mut raw_entries = BTreeSet::from([
+        "localhost".to_string(),
+        "127.0.0.1".to_string(),
+        "::1".to_string(),
+    ]);
+
+    if let Some(raw) = extra_sans {
+        for token in raw.split(|c: char| c == ',' || c == ';' || c.is_whitespace()) {
+            let trimmed = token.trim();
+            if !trimmed.is_empty() {
+                raw_entries.insert(trimmed.to_string());
+            }
+        }
+    }
+
+    let mut params = CertificateParams::new(Vec::new())?;
+    params
+        .distinguished_name
+        .push(DnType::CommonName, "RustS7Logger HTTPS");
+
+    for entry in raw_entries {
+        if let Ok(ip) = entry.parse::<IpAddr>() {
+            params.subject_alt_names.push(SanType::IpAddress(ip));
+        } else if let Ok(dns) = entry.clone().try_into() {
+            params.subject_alt_names.push(SanType::DnsName(dns));
+        }
+    }
+
+    let key_pair = KeyPair::generate()?;
+    let cert = params.self_signed(&key_pair)?;
+
+    tokio::fs::write(cert_p, cert.pem().as_bytes()).await?;
+    tokio::fs::write(key_p, key_pair.serialize_pem().as_bytes()).await?;
+
+    info!(
+        "Fehlendes TLS-Zertifikat automatisch erzeugt: '{}' und '{}'.",
+        cert_p.display(),
+        key_p.display()
+    );
+    Ok(())
+}
+
+/// Liefert Metadaten und SHA-256-Fingerprint des öffentlichen HTTPS-Zertifikats (`GET /api/certs/tls/info`).
+pub(super) async fn get_tls_cert_info(State(state): State<ApiState>) -> Response {
+    let bytes = match tokio::fs::read(&state.tls_cert_path).await {
+        Ok(b) => b,
+        Err(e) => {
+            return (
+                StatusCode::NOT_FOUND,
+                format!("Öffentliches TLS-Zertifikat nicht gefunden: {e}"),
+            )
+                .into_response();
+        }
+    };
+
+    let filename = state
+        .tls_cert_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|s| !s.contains('/') && !s.contains('\\'))
+        .unwrap_or("cert.pem")
+        .to_string();
+
+    Json(TlsCertInfoResponse {
+        filename,
+        sha256_fingerprint: format_sha256_colon_hex(&bytes),
+        size_bytes: bytes.len(),
+    })
+    .into_response()
+}
+
+/// Liefert ausschließlich das öffentliche HTTPS-Zertifikat als Download (`GET /api/certs/tls/download`).
+pub(super) async fn download_tls_cert(State(state): State<ApiState>) -> Response {
+    let bytes = match tokio::fs::read(&state.tls_cert_path).await {
+        Ok(b) => b,
+        Err(e) => {
+            return (
+                StatusCode::NOT_FOUND,
+                format!("Öffentliches TLS-Zertifikat nicht gefunden: {e}"),
+            )
+                .into_response();
+        }
+    };
+
+    let filename = state
+        .tls_cert_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|s| !s.contains('/') && !s.contains('\\'))
+        .unwrap_or("cert.pem");
+
+    let mut headers = header::HeaderMap::new();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/x-pem-file"),
+    );
+    if let Ok(cd) = HeaderValue::from_str(&format!("attachment; filename=\"{filename}\"")) {
+        headers.insert(header::CONTENT_DISPOSITION, cd);
+    }
+    headers.insert(
+        header::HeaderName::from_static("x-content-type-options"),
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-store, max-age=0"),
+    );
+
+    (StatusCode::OK, headers, bytes).into_response()
 }

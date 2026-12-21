@@ -90,15 +90,22 @@ async fn main() -> Result<()> {
     // Eigenen Sender in main() verwerfen, damit der mpsc-Channel nach dem Stoppen der Worker schließt
     drop(tx);
 
+    let tls_cert_path =
+        std::env::var("TLS_CERT_PATH").unwrap_or_else(|_| TLS_CERT_PATH.to_string());
+    let tls_key_path = std::env::var("TLS_KEY_PATH").unwrap_or_else(|_| TLS_KEY_PATH.to_string());
+    let tls_sans_env = std::env::var("TLS_SANS").ok();
+
     let api_state = ApiState {
         db: db_manager.clone(),
-        notifications: notifications,
+        notifications,
         reload_tx,
+        tls_cert_path: std::path::PathBuf::from(&tls_cert_path),
     };
     let app = api::create_router(api_state);
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-    ensure_tls_cert_and_key(TLS_CERT_PATH, TLS_KEY_PATH).await?;
-    let tls_config = RustlsConfig::from_pem_file(TLS_CERT_PATH, TLS_KEY_PATH).await?;
+    ensure_tls_cert_and_key(&tls_cert_path, &tls_key_path, tls_sans_env.as_deref()).await?;
+    let tls_config = RustlsConfig::from_pem_file(&tls_cert_path, &tls_key_path).await?;
+
     let addr: SocketAddr = HTTPS_BIND_ADDR.parse()?;
     info!("HTTPS API Server läuft auf https://{}", addr);
 

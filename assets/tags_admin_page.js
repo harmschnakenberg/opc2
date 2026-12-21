@@ -254,7 +254,7 @@ function renderTree() {
 
             const badge = document.createElement("code");
             badge.textContent = n.is_variable ? String(n.opcua_data_type || n.suggested_data_type || "VAR") : n.node_class;
-            badge.title = `OPC-UA-Datentyp: ${rawDt} (Vorschlag: ${n.suggested_data_type || "real"})`;
+            badge.title = `OPC-UA-Datentyp: ${n.opcua_data_type} (Vorschlag: ${n.suggested_data_type || "real"})`;
             left.appendChild(badge);
 
             const titleSpan = document.createElement("span");

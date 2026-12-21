@@ -70,3 +70,51 @@ document.getElementById("refreshRejectedBtn").addEventListener("click", loadReje
 async function onAuthenticated() {
     await loadRejectedCerts();
 }
+
+const tlsCertFileEl = document.getElementById("tlsCertFile");
+const tlsCertSizeEl = document.getElementById("tlsCertSize");
+const tlsCertFingerprintEl = document.getElementById("tlsCertFingerprint");
+
+async function loadTlsCertInfo() {
+    if (!tlsCertFingerprintEl) return;
+    const resp = await apiFetch("/api/certs/tls/info");
+    if (!resp.ok) {
+        tlsCertFingerprintEl.textContent = "Nicht verfügbar";
+        showStatus("HTTPS-Zertifikat-Info konnte nicht geladen werden (" + http_status_text(resp.status) + ").", true);
+        return;
+    }
+    const info = await resp.json();
+    if (tlsCertFileEl) tlsCertFileEl.textContent = info.filename || "cert.pem";
+    if (tlsCertSizeEl) tlsCertSizeEl.textContent = `${info.size_bytes ?? 0} Bytes`;
+    tlsCertFingerprintEl.textContent = info.sha256_fingerprint || "-";
+}
+
+async function downloadTlsCert() {
+    clearStatus();
+    const resp = await apiFetch("/api/certs/tls/download");
+    if (!resp.ok) {
+        showStatus((await resp.text()) || "Download des HTTPS-Zertifikats fehlgeschlagen.", true);
+        return;
+    }
+    const blob = await resp.blob();
+    const fileName = (tlsCertFileEl && tlsCertFileEl.textContent && tlsCertFileEl.textContent !== "-")
+        ? tlsCertFileEl.textContent.trim()
+        : "cert.pem";
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+}
+
+const downloadTlsCertBtn = document.getElementById("downloadTlsCertBtn");
+if (downloadTlsCertBtn) {
+    downloadTlsCertBtn.addEventListener("click", downloadTlsCert);
+}
+
+async function onAuthenticated() {
+    await Promise.all([loadTlsCertInfo(), loadRejectedCerts()]);
+}
