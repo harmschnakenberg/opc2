@@ -64,6 +64,11 @@ pub(crate) const ADMIN_NAV_ITEMS: &[NavItem] = &[
 
 pub(crate) const USER_NAV_ITEMS: &[NavItem] = &[
     NavItem {
+        href: "/admin",
+        label: "Übersicht",
+        key: "overview",
+    },
+    NavItem {
         href: "/dashboard",
         label: "Dashboards",
         key: "dashboards",
@@ -102,12 +107,12 @@ fn render_nav_links(nav_items: &[NavItem], active_nav: &str) -> String {
 }
 
 fn brand_logo_svg() -> &'static str {
-    r##"<svg id="kkt-logo" xmlns="http://www.w3.org/2000/svg" style="position:absolute; top:0.5rem; left:0.5rem; width:35px; background-color:white; border-radius: 1px; z-index: 1000;" viewBox="0 0 39 39">
+    r##"<a href="/"><svg id="kkt-logo" xmlns="http://www.w3.org/2000/svg" style="position:absolute; top:0.5rem; left:0.5rem; width:35px; background-color:white; border-radius: 1px; z-index: 1000;" viewBox="0 0 39 39">
       <line x1="0" y1="0" x2="0" y2="39" style="stroke:darkcyan;stroke-width:3"></line>
       <polygon points="10,2 10,17 25,2" style="fill:#00004d;"></polygon>
       <polygon points="10,22 10,37 25,37" style="fill:#00004d;"></polygon>
       <polygon points="20,19 37,2 37,37" style="fill:darkcyan;"></polygon>
-    </svg>"##
+    </svg></a>"##
 }
 
 fn notification_toast_html() -> &'static str {

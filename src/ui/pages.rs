@@ -186,10 +186,15 @@ pub(crate) async fn setpoints_overview_page() -> Html<String> {
 pub(crate) async fn logs_page() -> Html<String> {
     render_admin_page(
         "Protokoll & Alarme",
-        ADMIN_NAV_ITEMS,
+        USER_NAV_ITEMS,
         "logs",
         include_str!("../../assets/logs_page.html"),
         LOGS_PAGE_CSS,
         include_str!("../../assets/logs_page.js"),
     )
+}
+
+/// Lande Seite als Übersicht
+pub(crate) async fn home_page() -> Html<String> {
+    render_user_page("Übersicht", USER_NAV_ITEMS, "", "", "", "")
 }

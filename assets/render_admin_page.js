@@ -146,7 +146,6 @@ function isLogsActiveAlarmPollingOwner() {
         !document.hidden;
 }
 
-
 function setAlarmNavIndicator(hasActiveAlarms) {
     const navLink = document.querySelector('nav.topbar a[href="/logs"]');
     if (navLink) {
@@ -177,7 +176,6 @@ setInterval(() => {
         refreshAlarmNavIndicator();
     }
 }, 3000);
-
 
 document.getElementById("loginForm").addEventListener("submit", async (e) => {
     e.preventDefault();

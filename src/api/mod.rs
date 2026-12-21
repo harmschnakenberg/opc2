@@ -13,7 +13,9 @@ mod users;
 
 use crate::db::DatabaseManager;
 use crate::notifications::NotificationStore;
-use crate::ui::pages::{charts_overview_page, dashboards_overview_page, setpoints_overview_page};
+use crate::ui::pages::{
+    charts_overview_page, dashboards_overview_page, home_page, setpoints_overview_page,
+};
 use std::path::PathBuf;
 
 use axum::{
@@ -216,6 +218,7 @@ pub fn create_router(state: ApiState) -> Router {
         .route("/admin/charts", get(crate::ui::charts_admin_page))
         .route("/admin/dashboards", get(crate::ui::dashboards_admin_page))
         .route("/admin/setpoints", get(crate::ui::setpoints_admin_page))
+        .route("/", get(home_page))
         .route("/favicon.svg", get(crate::ui::favicon_svg));
 
     Router::new()
