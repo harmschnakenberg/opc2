@@ -107,7 +107,7 @@ function buildSceneOnce() {
         });
         const tpl = catalogDoc?.getElementById(node.symbol_id);
         if (tpl) {
-            const clone = tpl.cloneNode(true);
+            const clone = document.importNode(tpl, true);
             clone.removeAttribute("id");
             g.appendChild(clone);
         }
@@ -130,7 +130,7 @@ function buildSceneOnce() {
         });
         const tpl = catalogDoc?.getElementById("sym-alarm-badge");
         if (tpl) {
-            const clone = tpl.cloneNode(true);
+            const clone = document.importNode(tpl, true);
             clone.removeAttribute("id");
             g.appendChild(clone);
         }

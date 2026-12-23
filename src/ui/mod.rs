@@ -258,7 +258,7 @@ pub(crate) fn render_admin_page(
         <div id="sessionInfo" class="muted">Nicht angemeldet</div>
       </div>
       <div class="actions">
-        <button id="scroll-to-bottom" class="secondary" type="button">&darr; nach unten &#8681;</button>
+        <button id="scroll-to-bottom" class="secondary" type="button">&darr; nach unten</button>
         <button id="reloadWorkerBtn" class="secondary hidden" type="button">OPC-UA Reload</button>
         <button id="logoutBtn" class="secondary hidden" type="button">Abmelden</button>
       </div>

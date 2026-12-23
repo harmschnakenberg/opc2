@@ -18,6 +18,10 @@ let pendingSourceNodeId = null;
 let selectedRef = null; // { kind: "node" | "badge" | "pipe", id: string }
 let dragState = null;
 
+const nodeDomMap = new Map();
+const badgeDomMap = new Map();
+const pipeDomMap = new Map();
+
 let schemaState = {
     viewport: { width: VB_W, height: VB_H, grid_size: GRID },
     nodes: [],
@@ -33,67 +37,6 @@ function uid(prefix) {
     return `${prefix}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
-// Sicherer Ausdrucks-Parser (kein eval): unterstützt Tag / value, Vergleiche, &&, ||, ()
-function evaluateExpr(expr, rawValue) {
-    const text = String(expr || "").trim();
-    if (!text) return Boolean(rawValue);
-    const numVal = Number(rawValue);
-    const valToken = Number.isFinite(numVal) ? String(numVal) : (rawValue ? "1" : "0");
-    const replaced = text.replace(/\b(Tag|tag|value)\b/g, valToken);
-    if (!/^[0-9+\-*/.<>=!&|()\s]+$/.test(replaced)) {
-        return false;
-    }
-    const tokens = replaced.match(/&&|\|\||==|!=|<=|>=|[()<>]|\d+(?:\.\d+)?/g) || [];
-    let pos = 0;
-
-    function parseOr() {
-        let left = parseAnd();
-        while (tokens[pos] === "||") {
-            pos++;
-            const right = parseAnd();
-            left = left || right;
-        }
-        return left;
-    }
-    function parseAnd() {
-        let left = parseCmp();
-        while (tokens[pos] === "&&") {
-            pos++;
-            const right = parseCmp();
-            left = left && right;
-        }
-        return left;
-    }
-    function parseCmp() {
-        let left = parsePrimary();
-        const op = tokens[pos];
-        if (["==", "!=", "<=", ">=", "<", ">"].includes(op)) {
-            pos++;
-            const right = parsePrimary();
-            if (op === "==") return left === right;
-            if (op === "!=") return left !== right;
-            if (op === "<=") return left <= right;
-            if (op === ">=") return left >= right;
-            if (op === "<") return left < right;
-            if (op === ">") return left > right;
-        }
-        return Boolean(left);
-    }
-    function parsePrimary() {
-        const tok = tokens[pos];
-        if (tok === "(") {
-            pos++;
-            const v = parseOr();
-            if (tokens[pos] === ")") pos++;
-            return v ? 1 : 0;
-        }
-        pos++;
-        const n = Number(tok);
-        return Number.isFinite(n) ? n : 0;
-    }
-    return Boolean(parseOr());
-}
-
 function getNodeById(id) {
     return schemaState.nodes.find((n) => n.id === id) || null;
 }
@@ -106,8 +49,16 @@ function getPipeById(id) {
     return schemaState.pipes.find((p) => p.id === id) || null;
 }
 
+function sanitizePipesAgainstNodes() {
+    const validNodeIds = new Set(schemaState.nodes.map((n) => n.id));
+    schemaState.pipes = (schemaState.pipes || []).filter(
+        (p) => validNodeIds.has(p.from_node_id) && validNodeIds.has(p.to_node_id)
+    );
+}
+
 function rotatedPorts(node) {
-    const def = catalogDefs.symbols[node.symbol_id];
+    if (!node) return [];
+    const def = catalogDefs?.symbols?.[node.symbol_id];
     if (!def || !Array.isArray(def.ports)) return [];
     const rot = ((Number(node.rotate || 0) % 360) + 360) % 360;
     const rad = (rot * Math.PI) / 180;
@@ -133,7 +84,7 @@ function buildObstacleGrid(ignoreNodeIds = new Set()) {
     const pad = 2; // 20px Puffer um Symbole
     for (const n of schemaState.nodes) {
         if (ignoreNodeIds.has(n.id)) continue;
-        const def = catalogDefs.symbols[n.symbol_id] || { width: 50, height: 50 };
+        const def = catalogDefs?.symbols?.[n.symbol_id] || { width: 50, height: 50 };
         const hw = Math.ceil(def.width / 2 / GRID) + pad;
         const hh = Math.ceil(def.height / 2 / GRID) + pad;
         const cx = Math.round(n.x / GRID);
@@ -224,36 +175,38 @@ function compressCollinear(pts) {
 }
 
 function reroutePipesForNodes(nodeIdSet = null) {
+    sanitizePipesAgainstNodes();
     const blocked = buildObstacleGrid(new Set());
     for (const pipe of schemaState.pipes) {
-        if (!Array.isArray(pipe.points) || pipe.points.length < 2) continue;
-        const d = pipe.points.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ");
-        const isSelected = selectedRef?.kind === "pipe" && selectedRef.id === pipe.id;
+        if (nodeIdSet && !nodeIdSet.has(pipe.from_node_id) && !nodeIdSet.has(pipe.to_node_id)) {
+            continue;
+        }
+        const fromNode = getNodeById(pipe.from_node_id);
+        const toNode = getNodeById(pipe.to_node_id);
+        if (!fromNode || !toNode) continue;
+        const fp = rotatedPorts(fromNode);
+        const tp = rotatedPorts(toNode);
+        const pStart = fp.find((p) => p.id === pipe.from_port) || fp[0] || { x: fromNode.x, y: fromNode.y };
+        const pEnd = tp.find((p) => p.id === pipe.to_port) || tp[0] || { x: toNode.x, y: toNode.y };
+        pipe.points = routeOrthogonal(pStart, pEnd, blocked);
+    }
+}
 
-        // Breitere unsichtbare Trefferfläche, damit dünne Rohre leicht anklickbar sind
-        const hitPath = svgEl("path", {
-            d,
-            fill: "none",
-            stroke: "transparent",
-            "stroke-width": 16,
-            style: "cursor:pointer;",
-        });
-        hitPath.addEventListener("pointerdown", (e) => {
-            e.stopPropagation();
-            selectedRef = { kind: "pipe", id: pipe.id };
-            syncInspectorFromSelection();
-            renderCanvas();
-        });
-        editorSvg.appendChild(hitPath);
+function pipePointsToPathD(points) {
+    if (!Array.isArray(points) || points.length < 2) return "";
+    return points.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ");
+}
 
-        editorSvg.appendChild(svgEl("path", {
-            d,
-            fill: "none",
-            stroke: isSelected ? "#f59e0b" : "#94a3b8",
-            "stroke-width": isSelected ? 6 : 4,
-            "stroke-linejoin": "round",
-            "pointer-events": "none",
-        }));
+function updatePipePathsInDom(nodeIdSet = null) {
+    for (const pipe of schemaState.pipes) {
+        if (nodeIdSet && !nodeIdSet.has(pipe.from_node_id) && !nodeIdSet.has(pipe.to_node_id)) {
+            continue;
+        }
+        const pair = pipeDomMap.get(pipe.id);
+        if (!pair) continue;
+        const d = pipePointsToPathD(pipe.points);
+        pair.hitPath.setAttribute("d", d);
+        pair.visiblePath.setAttribute("d", d);
     }
 }
 
@@ -272,29 +225,60 @@ function clientToSvg(evt) {
 }
 
 function renderCanvas() {
+    sanitizePipesAgainstNodes();
     editorSvg.innerHTML = "";
+    nodeDomMap.clear();
+    badgeDomMap.clear();
+    pipeDomMap.clear();
+
     const defs = svgEl("defs");
     const gridPat = svgEl("pattern", { id: "grid10", width: GRID, height: GRID, patternUnits: "userSpaceOnUse" });
-    gridPat.appendChild(svgEl("path", { d: `M ${GRID} 0 L 0 0 0 ${GRID}`, fill: "none", stroke: "rgba(148,163,184,0.12)", "stroke-width": 1 }));
+    gridPat.appendChild(svgEl("path", {
+        d: `M ${GRID} 0 L 0 0 0 ${GRID}`,
+        fill: "none",
+        stroke: "rgba(148,163,184,0.12)",
+        "stroke-width": 1,
+    }));
     defs.appendChild(gridPat);
     editorSvg.appendChild(defs);
     editorSvg.appendChild(svgEl("rect", { x: 0, y: 0, width: VB_W, height: VB_H, fill: "url(#grid10)" }));
 
-    // Rohre
+    // Rohre (inkl. Hit-Path & Auswahl-Hervorhebung)
     for (const pipe of schemaState.pipes) {
-        if (!Array.isArray(pipe.points) || pipe.points.length < 2) continue;
-        const d = pipe.points.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ");
-        editorSvg.appendChild(svgEl("path", {
+        const d = pipePointsToPathD(pipe.points);
+        if (!d) continue;
+        const isSelected = selectedRef?.kind === "pipe" && selectedRef.id === pipe.id;
+
+        const hitPath = svgEl("path", {
             d,
             fill: "none",
-            stroke: "#94a3b8",
-            "stroke-width": 4,
+            stroke: "transparent",
+            "stroke-width": 16,
+            style: "cursor:pointer;",
+        });
+        hitPath.addEventListener("pointerdown", (e) => {
+            e.stopPropagation();
+            selectedRef = { kind: "pipe", id: pipe.id };
+            syncInspectorFromSelection();
+            renderCanvas();
+        });
+        editorSvg.appendChild(hitPath);
+
+        const visiblePath = svgEl("path", {
+            d,
+            fill: "none",
+            stroke: isSelected ? "#f59e0b" : "#94a3b8",
+            "stroke-width": isSelected ? 6 : 4,
             "stroke-linejoin": "round",
-        }));
+            "pointer-events": "none",
+        });
+        editorSvg.appendChild(visiblePath);
+        pipeDomMap.set(pipe.id, { hitPath, visiblePath });
     }
 
+    const tplRoot = catalogDefs?.svgDoc;
+
     // Symbole
-    const tplRoot = catalogDefs.svgDoc;
     for (const node of schemaState.nodes) {
         const g = svgEl("g", {
             transform: `translate(${node.x}, ${node.y}) rotate(${node.rotate || 0})`,
@@ -310,7 +294,7 @@ function renderCanvas() {
             g.appendChild(clone);
         }
         if (selectedRef?.kind === "node" && selectedRef.id === node.id) {
-            const def = catalogDefs.symbols[node.symbol_id] || { width: 50, height: 50 };
+            const def = catalogDefs?.symbols?.[node.symbol_id] || { width: 50, height: 50 };
             g.appendChild(svgEl("rect", {
                 x: -def.width / 2 - 4,
                 y: -def.height / 2 - 4,
@@ -324,22 +308,35 @@ function renderCanvas() {
         }
         g.addEventListener("pointerdown", (e) => onItemPointerDown(e, "node", node.id));
         editorSvg.appendChild(g);
+        nodeDomMap.set(node.id, g);
     }
 
     // Eigenständige Alarm-Badges
     for (const badge of schemaState.badges) {
-        const g = svgEl("g", { transform: `translate(${badge.x}, ${badge.y})`, style: "cursor:grab;" });
+        const g = svgEl("g", {
+            transform: `translate(${badge.x}, ${badge.y})`,
+            style: "cursor:grab;",
+        });
         const tpl = tplRoot?.getElementById("sym-alarm-badge");
         if (tpl) {
-            const clone = tpl.cloneNode(true);
+            const clone = document.importNode(tpl, true);
             clone.removeAttribute("id");
             g.appendChild(clone);
         }
         if (selectedRef?.kind === "badge" && selectedRef.id === badge.id) {
-            g.appendChild(svgEl("rect", { x: -16, y: -16, width: 32, height: 32, fill: "none", stroke: "#f59e0b", "stroke-width": 2 }));
+            g.appendChild(svgEl("rect", {
+                x: -16,
+                y: -16,
+                width: 32,
+                height: 32,
+                fill: "none",
+                stroke: "#f59e0b",
+                "stroke-width": 2,
+            }));
         }
         g.addEventListener("pointerdown", (e) => onItemPointerDown(e, "badge", badge.id));
         editorSvg.appendChild(g);
+        badgeDomMap.set(badge.id, g);
     }
 }
 
@@ -351,6 +348,7 @@ function deleteSelectedItem() {
         schemaState.pipes = schemaState.pipes.filter(
             (p) => p.from_node_id !== selectedRef.id && p.to_node_id !== selectedRef.id
         );
+        if (pendingSourceNodeId === selectedRef.id) pendingSourceNodeId = null;
         showStatus("Symbol und zugehörige Rohrleitungen gelöscht.");
     } else if (selectedRef.kind === "badge") {
         schemaState.badges = schemaState.badges.filter((b) => b.id !== selectedRef.id);
@@ -361,6 +359,7 @@ function deleteSelectedItem() {
     }
 
     selectedRef = null;
+    dragState = null;
     syncInspectorFromSelection();
     renderCanvas();
 }
@@ -368,7 +367,9 @@ function deleteSelectedItem() {
 document.getElementById("deleteSelectedBtn").addEventListener("click", deleteSelectedItem);
 
 function onItemPointerDown(e, kind, id) {
+    if (e.button !== 0) return;
     e.stopPropagation();
+
     if (kind === "node" && connectMode) {
         if (!pendingSourceNodeId) {
             pendingSourceNodeId = id;
@@ -378,6 +379,11 @@ function onItemPointerDown(e, kind, id) {
         if (pendingSourceNodeId !== id) {
             const src = getNodeById(pendingSourceNodeId);
             const dst = getNodeById(id);
+            if (!src || !dst) {
+                pendingSourceNodeId = null;
+                showStatus("Verbindung abgebrochen: Quell- oder Ziel-Symbol fehlt.", true);
+                return;
+            }
             const sp = rotatedPorts(src)[0] || { id: "default" };
             const dp = rotatedPorts(dst)[0] || { id: "default" };
             schemaState.pipes.push({
@@ -396,33 +402,72 @@ function onItemPointerDown(e, kind, id) {
         return;
     }
 
+    const item = kind === "node" ? getNodeById(id) : getBadgeById(id);
+    if (!item) return;
+
+    const selectionChanged = !selectedRef || selectedRef.kind !== kind || selectedRef.id !== id;
     selectedRef = { kind, id };
     syncInspectorFromSelection();
-    renderCanvas();
+    if (selectionChanged) {
+        renderCanvas();
+    }
 
     const startPt = clientToSvg(e);
-    const item = kind === "node" ? getNodeById(id) : getBadgeById(id);
-    dragState = { kind, id, offsetX: startPt.x - item.x, offsetY: startPt.y - item.y };
-    editorSvg.setPointerCapture(e.pointerId);
+    dragState = {
+        kind,
+        id,
+        pointerId: e.pointerId,
+        offsetX: startPt.x - item.x,
+        offsetY: startPt.y - item.y,
+        moved: false,
+    };
+
+    try {
+        editorSvg.setPointerCapture(e.pointerId);
+    } catch (_) { }
 }
 
 editorSvg.addEventListener("pointermove", (e) => {
-    if (!dragState) return;
+    if (!dragState || e.pointerId !== dragState.pointerId) return;
     const pt = clientToSvg(e);
     const item = dragState.kind === "node" ? getNodeById(dragState.id) : getBadgeById(dragState.id);
     if (!item) return;
-    item.x = Math.max(0, Math.min(VB_W, snap(pt.x - dragState.offsetX)));
-    item.y = Math.max(0, Math.min(VB_H, snap(pt.y - dragState.offsetY)));
+
+    const nx = Math.max(0, Math.min(VB_W, snap(pt.x - dragState.offsetX)));
+    const ny = Math.max(0, Math.min(VB_H, snap(pt.y - dragState.offsetY)));
+    if (nx === item.x && ny === item.y) return;
+
+    item.x = nx;
+    item.y = ny;
+    dragState.moved = true;
+
+    const g = dragState.kind === "node" ? nodeDomMap.get(item.id) : badgeDomMap.get(item.id);
+    if (g) {
+        const rot = dragState.kind === "node" ? ` rotate(${item.rotate || 0})` : "";
+        g.setAttribute("transform", `translate(${item.x}, ${item.y})${rot}`);
+    }
     if (dragState.kind === "node") {
         reroutePipesForNodes(new Set([item.id]));
+        updatePipePathsInDom(new Set([item.id]));
     }
     syncInspectorFromSelection();
-    renderCanvas();
 });
 
-editorSvg.addEventListener("pointerup", () => {
+function finishDrag(e) {
+    if (!dragState) return;
+    if (e && dragState.pointerId !== undefined && e.pointerId !== dragState.pointerId) return;
+    const wasMoved = dragState.moved;
+    try {
+        editorSvg.releasePointerCapture(dragState.pointerId);
+    } catch (_) { }
     dragState = null;
-});
+    if (wasMoved) {
+        renderCanvas();
+    }
+}
+
+editorSvg.addEventListener("pointerup", finishDrag);
+editorSvg.addEventListener("pointercancel", finishDrag);
 
 function populateTagSelects() {
     const selects = [
@@ -445,15 +490,22 @@ function populateTagSelects() {
 }
 
 function syncInspectorFromSelection() {
+    if (selectedRef?.kind === "pipe" && getPipeById(selectedRef.id)) {
+        inspectorPanel.classList.add("hidden");
+        inspectorEmpty.classList.remove("hidden");
+        inspectorEmpty.textContent = "Rohrleitung ausgewählt – über „Auswahl löschen“ oder Entf entfernen.";
+        return;
+    }
+
     const item = selectedRef?.kind === "node"
         ? getNodeById(selectedRef.id)
         : selectedRef?.kind === "badge"
             ? getBadgeById(selectedRef.id)
-            : selectedRef?.kind === "pipe" ? null //ToDo: Hinweis in inspectorEmpty anzeigen: Rohrleitung ausgewählt – über „Auswahl löschen“ oder Entf entfernen
-                : null;
+            : null;
     if (!item) {
         inspectorPanel.classList.add("hidden");
         inspectorEmpty.classList.remove("hidden");
+        inspectorEmpty.textContent = "Wähle ein Symbol, ein Alarm-Badge oder eine Rohrleitung im Canvas aus.";
         return;
     }
     inspectorEmpty.classList.add("hidden");
@@ -601,21 +653,6 @@ document.getElementById("rerouteAllBtn").addEventListener("click", () => {
     showStatus("Alle Rohre neu geroutet.");
 });
 
-document.getElementById("deleteSelectedBtn").addEventListener("click", () => {
-    if (!selectedRef) return;
-    if (selectedRef.kind === "node") {
-        schemaState.nodes = schemaState.nodes.filter((n) => n.id !== selectedRef.id);
-        schemaState.pipes = schemaState.pipes.filter(
-            (p) => p.from_node_id !== selectedRef.id && p.to_node_id !== selectedRef.id
-        );
-    } else {
-        schemaState.badges = schemaState.badges.filter((b) => b.id !== selectedRef.id);
-    }
-    selectedRef = null;
-    syncInspectorFromSelection();
-    renderCanvas();
-});
-
 document.getElementById("saveDiagramBtn").addEventListener("click", async () => {
     clearStatus();
     const title = document.getElementById("diagramTitle").value.trim();
@@ -666,7 +703,10 @@ async function loadDiagrams() {
                 pipes: Array.isArray(parsed.pipes) ? parsed.pipes : [],
                 badges: Array.isArray(parsed.badges) ? parsed.badges : [],
             };
+            sanitizePipesAgainstNodes();
             selectedRef = null;
+            dragState = null;
+            pendingSourceNodeId = null;
             syncInspectorFromSelection();
             renderCanvas();
         });
@@ -720,6 +760,8 @@ document.getElementById("newDiagramBtn").addEventListener("click", () => {
     document.getElementById("diagramFormTitle").textContent = "Neues R&I-Schema anlegen";
     schemaState = { viewport: { width: VB_W, height: VB_H, grid_size: GRID }, nodes: [], pipes: [], badges: [] };
     selectedRef = null;
+    dragState = null;
+    pendingSourceNodeId = null;
     syncInspectorFromSelection();
     renderCanvas();
 });
@@ -744,4 +786,5 @@ window.addEventListener("keydown", (e) => {
     if (!selectedRef) return;
     e.preventDefault();
     deleteSelectedItem();
+    pendingSourceNodeId = null;
 });
