@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
+  <defs>
+    
+    <g id="sym-pumpe">
+      <circle cx="0" cy="0" r="24" class="bg fill blink" fill="darkgrey" stroke-width="2" />
+      <!-- <polygon points="-14,18 14,18 8,8 -8,8" style="fill:none;stroke:grey;" class="line" /> -->
+      <path d="M-18 0 L0 17 L18 0" style="fill:none;stroke:grey;" stroke-width="2"/>
+    </g>
+
+    
+    <g id="sym-ventilator">
+      <circle cx="0" cy="0" r="22" class="bg fill blink" stroke-width="2" />
+      <path d="M-12,-6 L12,6 M-12,6 L12,-6" class="line" stroke-width="2" />
+    </g>
+
+    
+    <g id="sym-verdichter">
+      <polygon points="-22,-20 22,-10 22,10 -22,20" class="bg fill blink" stroke-width="2" />
+    </g>
+
+    
+    <g id="sym-ventil">
+      <polygon points="-20,-14 0,0 -20,14" class="bg fill blink" stroke-width="2" />
+      <polygon points="20,-14 0,0 20,14" class="bg fill blink" stroke-width="2" />
+    </g>
+
+    
+    <g id="sym-mv">
+      <rect x="-12" y="-24" width="24" height="14" class="bg fill blink" stroke-width="2" />
+      <line x1="0" y1="-10" x2="0" y2="0" class="line" stroke-width="2" />
+    </g>
+    <g id="sym-antrieb">
+      <circle cx="0" cy="-22" r="10" class="bg fill blink" stroke-width="2" />
+      <line x1="0" y1="-12" x2="0" y2="0" class="line" stroke-width="2" />
+    </g>
+    <g id="sym-antrieb-r">
+      <circle cx="24" cy="0" r="10" class="bg fill blink" stroke-width="2" />
+      <line x1="0" y1="0" x2="14" y2="0" class="line" stroke-width="2" />
+    </g>
+
+    
+    <g id="sym-vessel">
+      <rect x="-60" y="-45" width="120" height="90" rx="14" class="bg fill" stroke-width="2" />
+      <rect x="-56" y="-41" width="112" height="82" rx="10" class="level" />
+      <rect x="-60" y="-45" width="120" height="90" rx="14" fill="none" class="line" stroke-width="2.5" />
+    </g>
+
+    
+    <g id="sym-istwert">
+      <rect x="-55" y="-14" width="110" height="28" rx="4" class="bg fill blink" stroke-width="1.5" />
+      <text x="-46" y="5" class="value" font-family="monospace" font-size="13">-</text>
+      <text x="48" y="5" text-anchor="end" class="unit" font-family="monospace" font-size="11"></text>
+    </g>
+
+    
+    <g id="sym-alarm-badge">
+      <rect x="-12" y="-12" width="24" height="24" rx="3" class="bg fill blink" stroke-width="1.5" />
+      <text x="0" y="5" text-anchor="middle" class="value" font-family="monospace" font-size="14" font-weight="700">A</text>
+    </g>
+  </defs>
+</svg>

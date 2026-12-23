@@ -3,6 +3,7 @@ mod browse;
 pub mod certs;
 pub mod charts;
 pub mod dashboards;
+pub mod diagrams;
 pub mod history;
 mod logs;
 mod notifications;
@@ -110,6 +111,12 @@ pub fn create_router(state: ApiState) -> Router {
         .route("/api/plcs/:plc_id/browse", get(browse::browse_plc_nodes))
         .route("/api/tags/history", get(history::get_multi_tag_history))
         .route("/api/tags/:tag_id/history", get(history::get_tag_history))
+        .route("/api/diagrams", get(diagrams::list_diagrams))
+        .route("/api/diagrams/:diagram_id", get(diagrams::get_diagram))
+        .route(
+            "/api/diagrams/:diagram_id/alarm-badges",
+            get(diagrams::get_diagram_alarm_badges),
+        )
         .route("/api/charts", get(charts::list_charts))
         .route("/api/charts/:chart_id", get(charts::get_chart))
         .route("/api/dashboards", get(dashboards::list_dashboards))
@@ -157,6 +164,11 @@ pub fn create_router(state: ApiState) -> Router {
         .route(
             "/api/tags/:tag_id",
             put(tags::update_tag).delete(tags::delete_tag),
+        )
+        .route("/api/diagrams", post(diagrams::create_diagram))
+        .route(
+            "/api/diagrams/:diagram_id",
+            put(diagrams::update_diagram).delete(diagrams::delete_diagram),
         )
         .route("/api/setpoints", post(setpoints::create_setpoint_view))
         .route(
@@ -206,6 +218,9 @@ pub fn create_router(state: ApiState) -> Router {
         .route("/admin/certs", get(crate::ui::certs_admin_page))
         .route("/admin/plcs", get(crate::ui::plcs_admin_page))
         .route("/admin/tags", get(crate::ui::tags_admin_page))
+        .route("/diagram", get(crate::ui::diagrams_overview_page))
+        .route("/diagram/:diagram_id", get(crate::ui::diagram_view_page))
+        .route("/admin/diagrams", get(crate::ui::diagrams_admin_page))
         .route("/chart", get(charts_overview_page))
         .route("/dashboard", get(dashboards_overview_page))
         .route("/setpoint", get(setpoints_overview_page))

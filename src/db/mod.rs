@@ -207,6 +207,14 @@ impl DatabaseManager {
                 widgets_json TEXT NOT NULL DEFAULT '[]'
             );
 
+            CREATE TABLE IF NOT EXISTS diagrams (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                schema_json TEXT NOT NULL DEFAULT '{}',
+                updated_at_ms INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS idx_diagrams_updated_at ON diagrams(updated_at_ms DESC);
+
             CREATE TABLE IF NOT EXISTS setpoint_views (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 title TEXT NOT NULL

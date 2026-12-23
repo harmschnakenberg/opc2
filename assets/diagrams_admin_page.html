@@ -1,0 +1,161 @@
+<div class="card">
+    <div class="toolbar">
+        <div>
+            <h2 id="diagramFormTitle" style="margin:0;">Neues R&amp;I-Schema anlegen</h2>
+            <div class="muted">1920×1080 · 10-px-Raster · A*-Auto-Routing beim Platzieren/Verschieben</div>
+        </div>
+        <div class="actions">
+            <button id="refreshDiagramsBtn" class="secondary small" type="button">Liste neu laden</button>
+            <button id="newDiagramBtn" class="secondary small" type="button">Neu</button>
+        </div>
+    </div>
+
+    <form id="diagramMetaForm" class="grid-3" style="margin-top:0.75rem;">
+        <input type="hidden" id="editDiagramId" />
+        <div>
+            <label for="diagramTitle">Titel</label>
+            <input id="diagramTitle" required placeholder="z. B. Kälteanlage Magazin" />
+        </div>
+        <div>
+            <label for="symbolSelect">Symbol-Vorlage</label>
+            <select id="symbolSelect"></select>
+        </div>
+        <div class="actions" style="align-items:end; padding-bottom:0.75rem;">
+            <button id="addSymbolBtn" class="small" type="button">Symbol platzieren</button>
+            <button id="addBadgeBtn" class="secondary small" type="button">Alarm-Badge (A)</button>
+            <button id="toggleConnectBtn" class="secondary small" type="button">Rohr verbinden: AUS</button>
+        </div>
+    </form>
+</div>
+
+<div class="card">
+    <div class="toolbar" style="margin-bottom:0.5rem;">
+        <h2 style="margin:0;">Editor-Canvas</h2>
+        <div class="actions">
+            <button id="rotateSelectedBtn" class="secondary small" type="button">Drehen +90°</button>
+            <button id="rerouteAllBtn" class="secondary small" type="button">Rohre neu routen</button>
+            <button id="deleteSelectedBtn" class="danger small" type="button">Auswahl löschen</button>
+            <button id="saveDiagramBtn" class="small" type="button">Schema speichern</button>
+        </div>
+    </div>
+    <div id="editorHint" class="muted" style="margin-bottom:0.5rem;">
+        Klick auf Symbol/Badge zum Auswählen, Ziehen zum Verschieben. Im Verbinden-Modus zwei Symbole nacheinander
+        anklicken.
+    </div>
+    <div class="diagram-stage">
+        <svg id="editorSvg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid meet"></svg>
+    </div>
+</div>
+
+<div class="card">
+    <h2 style="margin-top:0;">Animations-Inspector (InTouch-Stil)</h2>
+    <div id="inspectorEmpty" class="muted">Wähle ein Symbol oder ein Alarm-Badge im Canvas aus.</div>
+
+    <div id="inspectorPanel" class="hidden">
+        <div class="grid-2">
+            <div>
+                <label for="propX">X (10er-Raster)</label>
+                <input id="propX" type="number" step="10" />
+            </div>
+            <div>
+                <label for="propY">Y (10er-Raster)</label>
+                <input id="propY" type="number" step="10" />
+            </div>
+        </div>
+
+        <div class="grid-2">
+            <div>
+                <label for="propRotate">Drehung (Grad)</label>
+                <select id="propRotate">
+                    <option value="0">0°</option>
+                    <option value="90">90°</option>
+                    <option value="180">180°</option>
+                    <option value="270">270°</option>
+                </select>
+            </div>
+            <div>
+                <label for="propLink">Statischer Link (/chart, /setpoint, /dashboard)</label>
+                <input id="propLink" placeholder="/setpoint/1" />
+            </div>
+        </div>
+
+        <hr style="border:0; border-top:1px solid var(--border); margin:0.75rem 0;" />
+
+        <div class="grid-2">
+            <div>
+                <label><input id="animFillEnabled" type="checkbox" style="width:auto; margin-right:0.4rem;" />
+                    Füllfarbe (Binär / Analog)</label>
+                <select id="animFillTag"></select>
+                <input id="animFillExpr" placeholder="Ausdruck, z. B. Tag > 80 oder leer für Bool" />
+                <div class="grid-2">
+                    <input id="animFillTrueColor" type="color" value="#22c55e" title="Aktiv / Wahr" />
+                    <input id="animFillFalseColor" type="color" value="#64748b" title="Inaktiv / Falsch" />
+                </div>
+            </div>
+
+            <div>
+                <label><input id="animLineEnabled" type="checkbox" style="width:auto; margin-right:0.4rem;" />
+                    Linienfarbe (Binär / Analog)</label>
+                <select id="animLineTag"></select>
+                <input id="animLineExpr" placeholder="Ausdruck, z. B. Tag >= 50" />
+                <div class="grid-2">
+                    <input id="animLineTrueColor" type="color" value="#38bdf8" title="Aktiv / Wahr" />
+                    <input id="animLineFalseColor" type="color" value="#94a3b8" title="Inaktiv / Falsch" />
+                </div>
+            </div>
+        </div>
+
+        <div class="grid-2" style="margin-top:0.5rem;">
+            <div>
+                <label><input id="animVisEnabled" type="checkbox" style="width:auto; margin-right:0.4rem;" />
+                    Sichtbarkeit</label>
+                <select id="animVisTag"></select>
+                <input id="animVisExpr" placeholder="Ausdruck, z. B. Tag > 0" />
+            </div>
+
+            <div>
+                <label><input id="animBlinkEnabled" type="checkbox" style="width:auto; margin-right:0.4rem;" />
+                    Blinken (Alarm-Badge / Symbol)</label>
+                <select id="animBlinkTag"></select>
+                <input id="animBlinkExpr" placeholder="Optionaler Ausdruck (sonst Alarm-Status)" />
+            </div>
+        </div>
+
+        <div class="grid-2" style="margin-top:0.5rem;">
+            <div>
+                <label><input id="animLevelEnabled" type="checkbox" style="width:auto; margin-right:0.4rem;" />
+                    Behälter-Füllstand (0..100)</label>
+                <select id="animLevelTag"></select>
+            </div>
+            <div>
+                <label><input id="animValueEnabled" type="checkbox" style="width:auto; margin-right:0.4rem;" />
+                    Wertanzeige + Einheit</label>
+                <select id="animValueTag"></select>
+            </div>
+        </div>
+
+        <div class="actions" style="margin-top:0.75rem;">
+            <button id="applyInspectorBtn" class="small" type="button">Eigenschaften übernehmen</button>
+        </div>
+    </div>
+</div>
+
+
+<div class="card">
+    <h2 style="margin-top:0;">Gespeicherte Schemata</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Titel</th>
+                <th>Viewer</th>
+                <th>Aktionen</th>
+            </tr>
+        </thead>
+        <tbody id="diagramsBody">
+            <tr>
+                <td colspan="4" class="muted">Lade...</td>
+            </tr>
+        </tbody>
+    </table>
+</div>

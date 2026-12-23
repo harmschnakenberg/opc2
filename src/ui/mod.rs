@@ -7,8 +7,9 @@ use axum::{
 
 pub(crate) use pages::{
     admin_overview_page, certs_admin_page, chart_view_page, charts_admin_page, dashboard_view_page,
-    dashboards_admin_page, logs_page, plcs_admin_page, setpoint_view_page, setpoints_admin_page,
-    tags_admin_page, users_admin_page,
+    dashboards_admin_page, diagram_view_page, diagrams_admin_page, diagrams_overview_page,
+    logs_page, plcs_admin_page, setpoint_view_page, setpoints_admin_page, tags_admin_page,
+    users_admin_page,
 };
 
 #[derive(Clone, Copy)]
@@ -50,6 +51,11 @@ pub(crate) const ADMIN_NAV_ITEMS: &[NavItem] = &[
         key: "dashboards",
     },
     NavItem {
+        href: "/admin/diagrams",
+        label: "Schemata",
+        key: "diagrams",
+    },
+    NavItem {
         href: "/admin/setpoints",
         label: "Sollwerte",
         key: "setpoints",
@@ -76,6 +82,11 @@ pub(crate) const USER_NAV_ITEMS: &[NavItem] = &[
         href: "/dashboard",
         label: "Dashboards",
         key: "dashboards",
+    },
+    NavItem {
+        href: "/diagram",
+        label: "Schemata",
+        key: "diagrams",
     },
     NavItem {
         href: "/chart",
@@ -166,6 +177,34 @@ pub(crate) async fn static_asset(Path(asset_path): Path<String>) -> Response {
         "logs_page.css" => (
             include_str!("../../assets/logs_page.css"),
             "text/css; charset=utf-8",
+        ),
+        "diagram_view_page.css" => (
+            include_str!("../../assets/diagram_view_page.css"),
+            "text/css; charset=utf-8",
+        ),
+        "diagram_catalog.js" => (
+            include_str!("../../assets/diagram_catalog.js"),
+            "text/javascript; charset=utf-8",
+        ),
+        "diagram_runtime.js" => (
+            include_str!("../../assets/diagram_runtime.js"),
+            "text/javascript; charset=utf-8",
+        ),
+        "diagrams_admin_page.js" => (
+            include_str!("../../assets/diagrams_admin_page.js"),
+            "text/javascript; charset=utf-8",
+        ),
+        "diagrams_overview_page.js" => (
+            include_str!("../../assets/diagrams_overview_page.js"),
+            "text/javascript; charset=utf-8",
+        ),
+        "diagram_view_page.js" => (
+            include_str!("../../assets/diagram_view_page.js"),
+            "text/javascript; charset=utf-8",
+        ),
+        "magazin.svg" => (
+            include_str!("../../assets/magazin.svg"),
+            "image/svg+xml; charset=utf-8",
         ),
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
