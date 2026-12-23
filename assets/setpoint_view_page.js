@@ -12,14 +12,6 @@ function showMsg(text, isErr = false) {
     msgBox.className = "msg " + (isErr ? "err" : "ok");
 }
 
-function escapeHtml(s) {
-    return String(s ?? "")
-        .replaceAll("&", "&amp;")
-        .replaceAll("<", "&lt;")
-        .replaceAll(">", "&gt;")
-        .replaceAll('"', "&quot;");
-}
-
 function fmtNum(v) {
     if (v === null || v === undefined || !Number.isFinite(Number(v))) return "-";
     const n = Number(v);

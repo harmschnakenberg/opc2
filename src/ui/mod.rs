@@ -125,10 +125,6 @@ fn notification_toast_html() -> &'static str {
     </aside>"##
 }
 
-fn live_notification_bootstrap_js() -> &'static str {
-    include_str!("../../assets/notifications.js")
-}
-
 pub(crate) fn render_admin_page(
     page_title: &str,
     nav_items: &[NavItem],
@@ -141,8 +137,7 @@ pub(crate) fn render_admin_page(
     let css: &str = include_str!("../../assets/render_admin_page.css");
     let logo = brand_logo_svg();
     let toast_html = notification_toast_html();
-    let notify_js = live_notification_bootstrap_js();
-    let super_js = include_str!("../../assets/render_admin_page.js").to_owned() + notify_js;
+    let master_js = include_str!("../../assets/master.js");
 
     let html = format!(
         r##"<!doctype html>
@@ -165,6 +160,7 @@ pub(crate) fn render_admin_page(
         <div id="sessionInfo" class="muted">Nicht angemeldet</div>
       </div>
       <div class="actions">
+        <button id="scroll-to-bottom" class="secondary hidden" type="button">nach unten</button>
         <button id="reloadWorkerBtn" class="secondary hidden" type="button">OPC-UA Reload</button>
         <button id="logoutBtn" class="secondary hidden" type="button">Abmelden</button>
       </div>
@@ -190,7 +186,7 @@ pub(crate) fn render_admin_page(
   </div>
 
   <script>
-    {super_js}
+    {master_js}
     {page_script}
     checkSession();
   </script>
@@ -213,7 +209,7 @@ pub(crate) fn render_user_page(
     let base_css: &str = include_str!("../../assets/base.css");
     let logo = brand_logo_svg();
     let toast_html = notification_toast_html();
-    let notify_js = live_notification_bootstrap_js();
+    let master_js = include_str!("../../assets/master.js");
 
     let html = format!(
         r##"<!doctype html>
@@ -237,8 +233,11 @@ pub(crate) fn render_user_page(
   </div>
 
   <script>
-    {notify_js}
-    {page_script}
+    {master_js}
+    masterReady.then(() => {{
+      {page_script}
+      if (currentUser) refreshAlarmNavIndicator();
+    }});
   </script>
 </body>
 </html>"##

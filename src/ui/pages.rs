@@ -13,6 +13,7 @@ const DASHBOARD_VIEW_JS: &str = include_str!("../../assets/dashboard_view_page.j
 const DASHBOARDS_OVERVIEW_JS: &str = include_str!("../../assets/dashboards_overview_page.js");
 const SETPOINT_VIEW_JS: &str = include_str!("../../assets/setpoint_view_page.js");
 const SETPOINTS_OVERVIEW_JS: &str = include_str!("../../assets/setpoints_overview_page.js");
+const LOGS_PAGE_JS: &str = include_str!("../../assets/logs_page.js");
 
 /// Liefert die Start-/Übersichtsseite für den Admin-Bereich (`GET /admin`).
 pub(crate) async fn admin_overview_page() -> Html<String> {
@@ -184,13 +185,13 @@ pub(crate) async fn setpoints_overview_page() -> Html<String> {
 
 /// Liefert die Protokoll-/Alarmseite (`GET /logs`).
 pub(crate) async fn logs_page() -> Html<String> {
-    render_admin_page(
+    render_user_page(
         "Protokoll & Alarme",
         USER_NAV_ITEMS,
         "logs",
         include_str!("../../assets/logs_page.html"),
         LOGS_PAGE_CSS,
-        include_str!("../../assets/logs_page.js"),
+        LOGS_PAGE_JS,
     )
 }
 

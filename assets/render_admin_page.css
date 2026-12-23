@@ -120,7 +120,7 @@ textarea {
     border: 1px solid var(--border);
     background: var(--panel-2);
     color: var(--text);
-    margin-bottom: 0.75rem;
+    /* margin-bottom: 0.75rem; */
     font-family: inherit;
 }
 

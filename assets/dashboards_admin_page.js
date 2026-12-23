@@ -22,31 +22,6 @@ let draftWidgets = [];
 let dashTagNameById = {};
 let dashTagUnitById = {};
 
-function applyAdminRolePermissions() {
-    const isAdmin = window.currentUserRole === "admin";
-    if (typeof plcForm !== "undefined" && plcForm) {
-        plcForm.closest("section")?.classList.toggle("hidden", !isAdmin);
-    }
-    if (typeof tagForm !== "undefined" && tagForm) {
-        tagForm.closest("section")?.classList.toggle("hidden", !isAdmin);
-    }
-    document.querySelectorAll("button[data-edit], button[data-del]").forEach((btn) => {
-        btn.classList.toggle("hidden", !isAdmin);
-    });
-}
-
-function applyChartDashboardRolePermissions() {
-    const canEdit =
-        window.currentUserRole === "admin" || window.currentUserRole === "operator";
-    const formSection = document.querySelector("#chartForm, #dashboardForm")?.closest("section");
-    if (formSection) formSection.classList.toggle("hidden", !canEdit);
-    document
-        .querySelectorAll("button[data-edit], button[data-del], button[data-edit-w], button[data-rm]")
-        .forEach((btn) => {
-            btn.classList.toggle("hidden", !canEdit);
-        });
-}
-
 function syncWidgetTypeFields() {
     const isGauge = wTypeSelect.value === "gauge";
     const isIndicator = wTypeSelect.value === "indicator";
@@ -58,14 +33,6 @@ function syncWidgetTypeFields() {
 function syncLimitSourceFields() {
     wLowFixedWrap.classList.toggle("hidden", wLowTagSelect.value !== "");
     wHighFixedWrap.classList.toggle("hidden", wHighTagSelect.value !== "");
-}
-
-function syncWidgetTypeFields() {
-    const isGauge = wTypeSelect.value === "gauge";
-    const isIndicator = wTypeSelect.value === "indicator";
-    gaugeOnlyFields.classList.toggle("hidden", !isGauge);
-    indicatorOnlyFields.classList.toggle("hidden", !isIndicator);
-    if (isGauge) syncLimitSourceFields();
 }
 
 function resetWidgetEditor() {

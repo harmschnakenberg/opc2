@@ -35,19 +35,6 @@ function formatCategoryLabel(cat) {
     }
 }
 
-function applyAdminRolePermissions() {
-    const isAdmin = window.currentUserRole === "admin";
-    if (typeof plcForm !== "undefined" && plcForm) {
-        plcForm.closest("section")?.classList.toggle("hidden", !isAdmin);
-    }
-    if (typeof tagForm !== "undefined" && tagForm) {
-        tagForm.closest("section")?.classList.toggle("hidden", !isAdmin);
-    }
-    document.querySelectorAll("button[data-edit], button[data-del]").forEach((btn) => {
-        btn.classList.toggle("hidden", !isAdmin);
-    });
-}
-
 let rootTreeNodes = [];
 
 function resetTreeState() {

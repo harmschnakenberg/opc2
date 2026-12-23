@@ -1,6 +1,7 @@
 const statusBox = document.getElementById("statusBox");
 const loginCard = document.getElementById("loginCard");
 const appSection = document.getElementById("appSection");
+const loginForm = document.getElementById("loginForm");
 const logoutBtn = document.getElementById("logoutBtn");
 const reloadWorkerBtn = document.getElementById("reloadWorkerBtn");
 const sessionInfo = document.getElementById("sessionInfo");
@@ -12,47 +13,45 @@ let currentUser = null;
 window.currentUserRole = "viewer";
 
 function showSystemNotification(notification) {
-    // const isServerUnreachable = notification.kind === "server_unreachable";
-    const isAlarmTriggered = notification.kind === "alarm_triggered";
-    // if (!isServerUnreachable && !isAlarmTriggered) return;
+    const isAdminPage = Boolean(loginForm);
+    if (!isAdminPage && notification.kind !== "server_unreachable" && notification.kind !== "alarm_triggered") return;
+    if (!notificationToast || !notificationToastMessage || !notificationToastActionHint) return;
 
-    const category = notification.category ? `${notification.category}: ` : "";
     const titlePrefix = notification.title ? `${notification.title}: ` : "";
     const msgText = typeof notification.message === "string" ? notification.message : "";
-
     notificationToastMessage.textContent = `${titlePrefix}${msgText}`.trim();
     notificationToastActionHint.textContent = typeof notification.action_hint === "string" ? notification.action_hint : "";
     notificationToast.classList.add("visible");
 
-    if (isAlarmTriggered && typeof refreshAlarmNavIndicator === "function") {
+    if (!isAdminPage || notification.kind === "alarm_triggered") {
         refreshAlarmNavIndicator();
     }
 }
 
 function connectNotificationStream() {
-    if (notificationStream) return;
+    if (notificationStream || !notificationToast) return;
     notificationStream = new EventSource("/api/notifications/stream");
     notificationStream.addEventListener("notification", (event) => {
-        {
-            try {
-                showSystemNotification(JSON.parse(event.data));
-            } catch (error) {
-                console.error("Systembenachrichtigung konnte nicht verarbeitet werden:", error);
-            }
+        try {
+            showSystemNotification(JSON.parse(event.data));
+        } catch (error) {
+            console.error("Systembenachrichtigung konnte nicht verarbeitet werden:", error);
         }
-    })
+    });
 }
 
-document.getElementById("dismissNotificationToast").addEventListener("click", () => {
-    notificationToast.classList.remove("visible");
+document.getElementById("dismissNotificationToast")?.addEventListener("click", () => {
+    notificationToast?.classList.remove("visible");
 });
 
 function showStatus(msg, isError = false) {
+    if (!statusBox) return;
     statusBox.textContent = msg;
     statusBox.className = "status " + (isError ? "err" : "ok");
 }
 
 function clearStatus() {
+    if (!statusBox) return;
     statusBox.className = "status";
     statusBox.textContent = "";
 }
@@ -63,6 +62,11 @@ function escapeHtml(value) {
         .replaceAll("<", "&lt;")
         .replaceAll(">", "&gt;")
         .replaceAll('"', "&quot;");
+}
+
+function formatDate(ms) {
+    if (!ms) return "-";
+    return new Date(ms).toISOString().replace("T", " ").slice(0, 19);
 }
 
 function http_status_text(status_code) {
@@ -86,8 +90,7 @@ function http_status_text(status_code) {
 
 async function apiFetch(url, options = {}) {
     const isBinary = options.body instanceof ArrayBuffer || options.body instanceof Uint8Array || options.body instanceof Blob;
-    const defaultHeaders = isBinary ? {}
-        : { "Content-Type": "application/json" };
+    const defaultHeaders = isBinary ? {} : { "Content-Type": "application/json" };
     return fetch(url, {
         credentials: "same-origin",
         headers: { ...defaultHeaders, ...(options.headers || {}) },
@@ -98,27 +101,32 @@ async function apiFetch(url, options = {}) {
 async function refreshCurrentUserRole() {
     try {
         const resp = await apiFetch("/api/auth/me");
-        if (resp.ok) {
-            {
-                const me = await resp.json();
-                window.currentUserRole = String(me.role || "viewer").toLowerCase();
-                return me;
+        if (!resp.ok) {
+            if (resp.status !== 401) {
+                console.error("Benutzerrolle konnte nicht geladen werden:", resp.status);
             }
+            window.currentUserRole = "viewer";
+            return null;
         }
-    } catch (_) { }
-    window.currentUserRole = "viewer";
-    return null;
+        const me = await resp.json();
+        window.currentUserRole = String(me.role || "viewer").toLowerCase();
+        return me;
+    } catch (error) {
+        console.error("Benutzerrolle konnte nicht geladen werden:", error);
+        window.currentUserRole = "viewer";
+        return null;
+    }
 }
 
 async function checkSession() {
     const me = await refreshCurrentUserRole();
     if (me) {
         currentUser = me;
-        loginCard.classList.add("hidden");
-        appSection.classList.remove("hidden");
-        logoutBtn.classList.remove("hidden");
-        reloadWorkerBtn.classList.toggle("hidden", window.currentUserRole !== "admin");
-        sessionInfo.textContent = `Angemeldet als ${currentUser.username} (${currentUser.role})`;
+        loginCard?.classList.add("hidden");
+        appSection?.classList.remove("hidden");
+        logoutBtn?.classList.remove("hidden");
+        reloadWorkerBtn?.classList.toggle("hidden", window.currentUserRole !== "admin");
+        if (sessionInfo) sessionInfo.textContent = `Angemeldet als ${currentUser.username} (${currentUser.role})`;
         connectNotificationStream();
         await refreshAlarmNavIndicator();
         if (typeof onAuthenticated === "function") {
@@ -127,11 +135,11 @@ async function checkSession() {
     } else {
         currentUser = null;
         window.currentUserRole = "viewer";
-        loginCard.classList.remove("hidden");
-        appSection.classList.add("hidden");
-        logoutBtn.classList.add("hidden");
-        reloadWorkerBtn.classList.add("hidden");
-        sessionInfo.textContent = "Nicht angemeldet";
+        loginCard?.classList.remove("hidden");
+        appSection?.classList.add("hidden");
+        logoutBtn?.classList.add("hidden");
+        reloadWorkerBtn?.classList.add("hidden");
+        if (sessionInfo) sessionInfo.textContent = "Nicht angemeldet";
         if (notificationStream) {
             notificationStream.close();
             notificationStream = null;
@@ -141,43 +149,69 @@ async function checkSession() {
 
 function isLogsActiveAlarmPollingOwner() {
     return window.location.pathname === "/logs" &&
-        typeof activeTab !== "undefined" &&
-        activeTab === "active" &&
+        window.activeTab === "active" &&
         !document.hidden;
 }
 
-function setAlarmNavIndicator(hasActiveAlarms) {
+function setAlarmNavIndicator(alarmCount) {
     const navLink = document.querySelector('nav.topbar a[href="/logs"]');
-    if (navLink) {
-        navLink.classList.toggle("alarm-active", hasActiveAlarms);
+    if (!navLink) return;
+
+    let badge = navLink.querySelector("#alarm-badge");
+    if (!badge) {
+        badge = document.createElement("span");
+        badge.id = "alarm-badge";
+        badge.classList.add("badge");
+        navLink.append(badge);
     }
+    const count = Number.isFinite(Number(alarmCount)) ? Number(alarmCount) : 0;
+    badge.textContent = String(count);
+    badge.classList.toggle("hidden", count < 1);
+    navLink.classList.toggle("alarm-active", count > 0);
 }
 
 async function refreshAlarmNavIndicator() {
-    if (isLogsActiveAlarmPollingOwner()) return;
+    if (!currentUser || isLogsActiveAlarmPollingOwner()) return;
     const navLink = document.querySelector('nav.topbar a[href="/logs"]');
     if (!navLink) return;
     try {
         const resp = await apiFetch("/api/logs/alarms/active");
         if (!resp.ok) {
-            navLink.classList.remove("alarm-active");
+            console.error("Aktive Alarme konnten nicht geladen werden:", resp.status);
+            setAlarmNavIndicator(0);
             return;
         }
         const list = await resp.json();
-        const hasActive = Array.isArray(list) && list.length > 0;
-        setAlarmNavIndicator(hasActive);
-    } catch (_) {
-        navLink.classList.remove("alarm-active");
+        setAlarmNavIndicator(Array.isArray(list) ? list.length : 0);
+    } catch (error) {
+        console.error("Aktive Alarme konnten nicht geladen werden:", error);
+        setAlarmNavIndicator(0);
     }
 }
 
-setInterval(() => {
-    if (currentUser && !isLogsActiveAlarmPollingOwner()) {
-        refreshAlarmNavIndicator();
-    }
-}, 3000);
+function applyAdminRolePermissions() {
+    const isAdmin = window.currentUserRole === "admin";
+    document.querySelectorAll("#plcForm, #tagForm, #setpointEditorSection").forEach((editor) => {
+        const section = editor.id === "setpointEditorSection" ? editor : editor.closest("section");
+        section?.classList.toggle("hidden", !isAdmin);
+    });
+    document.querySelectorAll("button[data-edit], button[data-del]").forEach((btn) => {
+        btn.classList.toggle("hidden", !isAdmin);
+    });
+}
 
-document.getElementById("loginForm").addEventListener("submit", async (e) => {
+function applyChartDashboardRolePermissions() {
+    const canEdit = window.currentUserRole === "admin" || window.currentUserRole === "operator";
+    const formSection = document.querySelector("#chartForm, #dashboardForm")?.closest("section");
+    if (formSection) formSection.classList.toggle("hidden", !canEdit);
+    document
+        .querySelectorAll("button[data-edit], button[data-del], button[data-edit-w], button[data-rm]")
+        .forEach((btn) => {
+            btn.classList.toggle("hidden", !canEdit);
+        });
+}
+
+loginForm?.addEventListener("submit", async (e) => {
     e.preventDefault();
     clearStatus();
     const username = document.getElementById("loginUser").value.trim();
@@ -185,29 +219,24 @@ document.getElementById("loginForm").addEventListener("submit", async (e) => {
     const resp = await apiFetch("/api/auth/login", {
         method: "POST",
         body: JSON.stringify({ username, password }),
-
     });
     if (resp.ok) {
-        {
-            document.getElementById("loginPass").value = "";
-            showStatus("Erfolgreich angemeldet.");
-            await checkSession();
-        }
+        document.getElementById("loginPass").value = "";
+        showStatus("Erfolgreich angemeldet.");
+        await checkSession();
     } else {
-        {
-            showStatus((await resp.text()) || "Login fehlgeschlagen.", true);
-        }
+        showStatus((await resp.text()) || "Login fehlgeschlagen.", true);
     }
 });
 
-logoutBtn.addEventListener("click", async () => {
+logoutBtn?.addEventListener("click", async () => {
     clearStatus();
     await apiFetch("/api/auth/logout", { method: "POST" });
     showStatus("Abgemeldet.");
     await checkSession();
 });
 
-reloadWorkerBtn.addEventListener("click", async () => {
+reloadWorkerBtn?.addEventListener("click", async () => {
     clearStatus();
     const resp = await apiFetch("/api/reload", { method: "POST" });
     if (resp.ok) {
@@ -217,3 +246,20 @@ reloadWorkerBtn.addEventListener("click", async () => {
         showStatus((await resp.text()) || "Reload fehlgeschlagen.", true);
     }
 });
+
+document.getElementById("scroll-to-bottom")?.addEventListener("click", () => {
+    document.body.scrollIntoView(false);
+});
+
+const masterReady = loginForm
+    ? Promise.resolve()
+    : (async () => {
+        currentUser = await refreshCurrentUserRole();
+        if (currentUser) connectNotificationStream();
+    })();
+
+setInterval(() => {
+    if (currentUser && !isLogsActiveAlarmPollingOwner()) {
+        refreshAlarmNavIndicator();
+    }
+}, 3000);

@@ -1,10 +1,5 @@
 const rejectedBody = document.getElementById("rejectedBody");
 
-function formatDate(ms) {
-    if (!ms) return "-";
-    return new Date(ms).toISOString().replace("T", " ").slice(0, 19);
-}
-
 async function loadRejectedCerts() {
     const resp = await apiFetch("/api/certs/rejected");
     if (!resp.ok) {

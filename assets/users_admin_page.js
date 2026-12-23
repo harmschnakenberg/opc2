@@ -2,11 +2,6 @@
 const createUserCard = document.getElementById("createUserCard");
 const usersBody = document.getElementById("usersBody");
 
-function formatDate(ms) {
-    if (!ms) return "-";
-    return new Date(ms).toISOString().replace("T", " ").slice(0, 19);
-}
-
 async function loadUsers() {
     if (!currentUser || currentUser.role !== "admin") {
         createUserCard.classList.add("hidden");

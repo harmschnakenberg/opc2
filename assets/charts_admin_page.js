@@ -11,31 +11,6 @@ let availableTags = []; // [{ id, name, data_type, plcName }]
 let tagById = {};
 let selectedTagOrder = []; // [tagId, ...] – Reihenfolge bestimmt Z-Ebene (hinten = oben)
 
-function applyAdminRolePermissions() {
-    const isAdmin = window.currentUserRole === "admin";
-    if (typeof plcForm !== "undefined" && plcForm) {
-        plcForm.closest("section")?.classList.toggle("hidden", !isAdmin);
-    }
-    if (typeof tagForm !== "undefined" && tagForm) {
-        tagForm.closest("section")?.classList.toggle("hidden", !isAdmin);
-    }
-    document.querySelectorAll("button[data-edit], button[data-del]").forEach((btn) => {
-        btn.classList.toggle("hidden", !isAdmin);
-    });
-}
-
-function applyChartDashboardRolePermissions() {
-    const canEdit =
-        window.currentUserRole === "admin" || window.currentUserRole === "operator";
-    const formSection = document.querySelector("#chartForm, #dashboardForm")?.closest("section");
-    if (formSection) formSection.classList.toggle("hidden", !canEdit);
-    document
-        .querySelectorAll("button[data-edit], button[data-del], button[data-edit-w], button[data-rm]")
-        .forEach((btn) => {
-            btn.classList.toggle("hidden", !canEdit);
-        });
-}
-
 async function loadAvailableTags() {
     const plcResp = await apiFetch("/api/plcs");
     if (!plcResp.ok) return;

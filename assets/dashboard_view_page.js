@@ -158,14 +158,6 @@ function valueToFixedOrInteger(value, decimals) {
     return value.toFixed(decimals);
 }
 
-function escapeHtml(str) {
-    return String(str ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-}
-
 async function sendHeartbeat() {
     await fetch(`/api/dashboards/${dashboardId}/lease`, {
         method: "POST",

@@ -60,14 +60,6 @@ function getSeriesColor(tagId, index) {
     return paletteColor;
 }
 
-function escapeHtml(value) {
-    return String(value ?? "")
-        .replaceAll("&", "&amp;")
-        .replaceAll("<", "&lt;")
-        .replaceAll(">", "&gt;")
-        .replaceAll('"', "&quot;");
-}
-
 function toLocalInputVal(ms) {
     const d = new Date(ms);
     const pad = (n) => String(n).padStart(2, "0");

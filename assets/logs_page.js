@@ -1,5 +1,6 @@
 
 let activeTab = "active";
+window.activeTab = activeTab;
 
 const tabActiveBtn = document.getElementById("tabActiveBtn");
 const tabHistoryBtn = document.getElementById("tabHistoryBtn");
@@ -88,6 +89,7 @@ function colorClassForLog(category, eventType) {
 
 function setActiveTab(tab) {
     activeTab = tab;
+    window.activeTab = tab;
     tabActiveBtn.className = tab === "active" ? "small" : "secondary small";
     tabHistoryBtn.className = tab === "history" ? "small" : "secondary small";
     tabSetpointsBtn.className = tab === "setpoints" ? "small" : "secondary small";
@@ -129,7 +131,7 @@ async function loadActiveAlarmsTab() {
         (hasActiveHeader === "true" || hasActiveHeader === "false") &&
         typeof setAlarmNavIndicator === "function"
     ) {
-        setAlarmNavIndicator(hasActiveHeader === "true");
+        setAlarmNavIndicator((Array.isArray(list) ? list : []).length);
     }
     const filtered = (Array.isArray(list) ? list : []).filter((a) => {
         const hay = `${a.tag_name || ""}|${a.message || ""}|${a.node_id || ""}`.toLowerCase();

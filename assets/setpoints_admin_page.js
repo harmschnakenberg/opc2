@@ -15,14 +15,6 @@ let tagById = {};
 let draftItems = [];
 let descriptionTouchedManually = false;
 
-function applySetpointAdminPermissions() {
-    const isAdmin = window.currentUserRole === "admin";
-    setpointEditorSection.classList.toggle("hidden", !isAdmin);
-    document.querySelectorAll("button[data-edit], button[data-del]").forEach((btn) => {
-        btn.classList.toggle("hidden", !isAdmin);
-    });
-}
-
 async function loadAllTags() {
     const plcResp = await apiFetch("/api/plcs");
     if (!plcResp.ok) return;
@@ -219,7 +211,7 @@ async function loadViews() {
         tr.querySelector("button[data-del]").addEventListener("click", () => deleteView(v));
         viewsBody.appendChild(tr);
     }
-    applySetpointAdminPermissions();
+    applyAdminRolePermissions();
 }
 
 setpointViewForm.addEventListener("submit", async (e) => {
@@ -250,5 +242,5 @@ async function onAuthenticated() {
     await loadAllTags();
     renderDraftItems();
     await loadViews();
-    applySetpointAdminPermissions();
+    applyAdminRolePermissions();
 }
