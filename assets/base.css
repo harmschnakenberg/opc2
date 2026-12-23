@@ -100,7 +100,7 @@ nav.topbar a.alarm-active {
 }
 
 .badge {
-    background-color: rgb(255, 0, 255);
+    background-color: rgb(255, 0, 0);
     border: 1px solid white;
     color: white;
     padding: 4px 8px;
@@ -309,4 +309,40 @@ code {
     background: rgba(239, 68, 68, 0.15);
     border: 1px solid var(--danger);
     color: #fca5a5;
+}
+
+.admin-page .card {
+    padding: 1.2rem;
+    margin-bottom: 1.2rem;
+}
+
+.admin-page .muted {
+    font-size: 0.88rem;
+}
+
+.admin-page button {
+    padding: 0.55rem 0.9rem;
+    background: var(--accent);
+    color: var(--accent-text);
+}
+
+.admin-page button.secondary {
+    background: #334155;
+    color: var(--text);
+}
+
+.admin-page button.danger {
+    background: var(--danger);
+    color: #fff;
+    padding: 0.35rem 0.65rem;
+    font-size: 0.85rem;
+}
+
+.admin-page button.small {
+    padding: 0.35rem 0.65rem;
+    font-size: 0.85rem;
+}
+
+.admin-page .notification-toast button {
+    padding: 0 0.4rem;
 }

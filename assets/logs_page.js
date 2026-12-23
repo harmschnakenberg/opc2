@@ -367,7 +367,7 @@ document.getElementById("catP1").addEventListener("change", loadHistoryTab);
 document.getElementById("catP2").addEventListener("change", loadHistoryTab);
 document.getElementById("catEvent").addEventListener("change", loadHistoryTab);
 
-async function onAuthenticated() {
+async function initializeLogsPage() {
     setDefaultLast24Hours();
     await loadCurrentTab();
     await refreshAlarmNavIndicator();
@@ -375,3 +375,5 @@ async function onAuthenticated() {
         startActiveAlarmsPolling();
     }
 }
+
+initializeLogsPage();

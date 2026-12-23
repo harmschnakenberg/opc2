@@ -1,5 +1,9 @@
 pub mod pages;
-use axum::response::Html;
+use axum::{
+    extract::Path,
+    http::{header, HeaderValue, StatusCode},
+    response::{Html, IntoResponse, Response},
+};
 
 pub(crate) use pages::{
     admin_overview_page, certs_admin_page, chart_view_page, charts_admin_page, dashboard_view_page,
@@ -125,6 +129,62 @@ fn notification_toast_html() -> &'static str {
     </aside>"##
 }
 
+fn stylesheet_link(href: &str) -> String {
+    if href.is_empty() {
+        String::new()
+    } else {
+        format!("<link rel=\"stylesheet\" href=\"{href}\" />")
+    }
+}
+
+pub(crate) async fn static_asset(Path(asset_path): Path<String>) -> Response {
+    let (content, content_type) = match asset_path.as_str() {
+        "master.js" => (
+            include_str!("../../assets/master.js"),
+            "text/javascript; charset=utf-8",
+        ),
+        "base.css" => (
+            include_str!("../../assets/base.css"),
+            "text/css; charset=utf-8",
+        ),
+        "overview_pages.css" => (
+            include_str!("../../assets/overview_pages.css"),
+            "text/css; charset=utf-8",
+        ),
+        "chart_view_page.css" => (
+            include_str!("../../assets/chart_view_page.css"),
+            "text/css; charset=utf-8",
+        ),
+        "dashboard_view_page.css" => (
+            include_str!("../../assets/dashboard_view_page.css"),
+            "text/css; charset=utf-8",
+        ),
+        "setpoint_view_page.css" => (
+            include_str!("../../assets/setpoint_view_page.css"),
+            "text/css; charset=utf-8",
+        ),
+        "logs_page.css" => (
+            include_str!("../../assets/logs_page.css"),
+            "text/css; charset=utf-8",
+        ),
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+
+    let mut response = content.into_response();
+    response
+        .headers_mut()
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=300"),
+    );
+    response.headers_mut().insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    response
+}
+
 pub(crate) fn render_admin_page(
     page_title: &str,
     nav_items: &[NavItem],
@@ -134,10 +194,9 @@ pub(crate) fn render_admin_page(
     page_script: &str,
 ) -> Html<String> {
     let nav_links = render_nav_links(nav_items, active_nav);
-    let css: &str = include_str!("../../assets/render_admin_page.css");
+    let page_css_link = stylesheet_link(page_css);
     let logo = brand_logo_svg();
     let toast_html = notification_toast_html();
-    let master_js = include_str!("../../assets/master.js");
 
     let html = format!(
         r##"<!doctype html>
@@ -147,10 +206,10 @@ pub(crate) fn render_admin_page(
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{page_title} – Kreutzträger</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <style>{css}
-{page_css}</style>
+  <link rel="stylesheet" href="/assets/base.css" />
+  {page_css_link}
 </head>
-<body>
+<body class="admin-page">
   <div class="container">
     {logo}
     <nav class="topbar">{nav_links}</nav>
@@ -160,7 +219,7 @@ pub(crate) fn render_admin_page(
         <div id="sessionInfo" class="muted">Nicht angemeldet</div>
       </div>
       <div class="actions">
-        <button id="scroll-to-bottom" class="secondary hidden" type="button">nach unten</button>
+        <button id="scroll-to-bottom" class="secondary" type="button">&darr; nach unten &#8681;</button>
         <button id="reloadWorkerBtn" class="secondary hidden" type="button">OPC-UA Reload</button>
         <button id="logoutBtn" class="secondary hidden" type="button">Abmelden</button>
       </div>
@@ -185,8 +244,8 @@ pub(crate) fn render_admin_page(
     </main>
   </div>
 
+  <script src="/assets/master.js"></script>
   <script>
-    {master_js}
     {page_script}
     checkSession();
   </script>
@@ -206,10 +265,9 @@ pub(crate) fn render_user_page(
     page_script: &str,
 ) -> Html<String> {
     let nav_links = render_nav_links(nav_items, active_nav);
-    let base_css: &str = include_str!("../../assets/base.css");
+    let page_css_link = stylesheet_link(page_css);
     let logo = brand_logo_svg();
     let toast_html = notification_toast_html();
-    let master_js = include_str!("../../assets/master.js");
 
     let html = format!(
         r##"<!doctype html>
@@ -219,8 +277,8 @@ pub(crate) fn render_user_page(
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{page_title} – Kreutzträger</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <style>{base_css}
-{page_css}</style>
+  <link rel="stylesheet" href="/assets/base.css" />
+  {page_css_link}
 </head>
 <body>
   <div class="wrap">
@@ -232,8 +290,8 @@ pub(crate) fn render_user_page(
     </main>
   </div>
 
+  <script src="/assets/master.js"></script>
   <script>
-    {master_js}
     masterReady.then(() => {{
       {page_script}
       if (currentUser) refreshAlarmNavIndicator();

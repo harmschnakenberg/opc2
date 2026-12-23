@@ -219,6 +219,7 @@ pub fn create_router(state: ApiState) -> Router {
         .route("/admin/dashboards", get(crate::ui::dashboards_admin_page))
         .route("/admin/setpoints", get(crate::ui::setpoints_admin_page))
         .route("/", get(home_page))
+        .route("/assets/*asset_path", get(crate::ui::static_asset))
         .route("/favicon.svg", get(crate::ui::favicon_svg));
 
     Router::new()

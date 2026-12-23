@@ -1,11 +1,11 @@
 use super::{render_admin_page, render_user_page, ADMIN_NAV_ITEMS, USER_NAV_ITEMS};
 use axum::response::Html;
 
-const OVERVIEW_CSS: &str = include_str!("../../assets/overview_pages.css");
-const CHART_VIEW_CSS: &str = include_str!("../../assets/chart_view_page.css");
-const DASHBOARD_VIEW_CSS: &str = include_str!("../../assets/dashboard_view_page.css");
-const SETPOINT_VIEW_CSS: &str = include_str!("../../assets/setpoint_view_page.css");
-const LOGS_PAGE_CSS: &str = include_str!("../../assets/logs_page.css");
+const OVERVIEW_CSS: &str = "/assets/overview_pages.css";
+const CHART_VIEW_CSS: &str = "/assets/chart_view_page.css";
+const DASHBOARD_VIEW_CSS: &str = "/assets/dashboard_view_page.css";
+const SETPOINT_VIEW_CSS: &str = "/assets/setpoint_view_page.css";
+const LOGS_PAGE_CSS: &str = "/assets/logs_page.css";
 
 const CHART_VIEW_JS: &str = include_str!("../../assets/chart_view_page.js");
 const CHARTS_OVERVIEW_JS: &str = include_str!("../../assets/charts_overview_page.js");
